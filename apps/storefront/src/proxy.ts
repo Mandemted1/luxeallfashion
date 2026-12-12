@@ -1,6 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 const ROOT_DOMAIN = "luxeallfashion.com";
+const VISITOR_COOKIE = "visitor_id";
+const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
 // Subdomain -> the brand catalog page it should show at its root ("/").
 const BRAND_SUBDOMAINS: Record<string, string> = {
@@ -18,7 +21,25 @@ const BRAND_PATHS: Record<string, string> = {
   "/kiddies-space-gh": "kiddiespace",
 };
 
-export function middleware(request: NextRequest) {
+// Gives every browser that hits the storefront a stable, anonymous id —
+// used only to count unique visitors on the admin dashboard, never tied
+// to a name, email, or account. Runs ahead of every page so the cookie
+// is already set by the time the page (and the client-side beacon that
+// logs the visit) renders.
+function withVisitorCookie(request: NextRequest, response: NextResponse): NextResponse {
+  if (!request.cookies.get(VISITOR_COOKIE)) {
+    response.cookies.set(VISITOR_COOKIE, crypto.randomUUID(), {
+      maxAge: ONE_YEAR_SECONDS,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+    });
+  }
+  return response;
+}
+
+export function proxy(request: NextRequest) {
   const hostname = request.headers.get("host") || "";
   const { pathname } = request.nextUrl;
 
@@ -29,7 +50,7 @@ export function middleware(request: NextRequest) {
   if (subdomain && subdomain in BRAND_SUBDOMAINS && pathname === "/") {
     const url = request.nextUrl.clone();
     url.pathname = BRAND_SUBDOMAINS[subdomain];
-    return NextResponse.rewrite(url);
+    return withVisitorCookie(request, NextResponse.rewrite(url));
   }
 
   const isApex = hostname === ROOT_DOMAIN || hostname === `www.${ROOT_DOMAIN}`;
@@ -40,7 +61,7 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url, 308);
   }
 
-  return NextResponse.next();
+  return withVisitorCookie(request, NextResponse.next());
 }
 
 export const config = {

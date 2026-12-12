@@ -3,10 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ImageOff, Search } from "lucide-react";
+import { useEffect, useState, useTransition, type TransitionStartFunction } from "react";
+import { ImageOff, Loader2, Search } from "lucide-react";
 import { bulkSetProductActive } from "@/app/(app)/products/actions";
 import { BrandTabs } from "@/components/brand-tabs";
+import { BulkImportSheet } from "@/components/bulk-import-sheet";
 import { NewProductForm } from "@/components/new-product-form";
 import { StockBadge } from "@/components/stock-badge";
 import type { AdminCategoryItem } from "@/components/categories-content";
@@ -51,15 +52,23 @@ interface ProductsContentProps {
   pageSize: number;
 }
 
-// Bulk selection is scoped to "whatever's currently on screen" — without
-// this remount-on-navigation, changing the search/filter/page would hide
-// the selection toolbar (it only reflects the current page's products)
-// while a selection from a now-invisible page silently lingered
-// underneath. Remounting on every query-string change resets it cleanly
-// instead, the same trick used by HomepageContentEditor.
+interface ProductsGridProps extends ProductsContentProps {
+  isPending: boolean;
+  startTransition: TransitionStartFunction;
+}
+
 export function ProductsContent(props: ProductsContentProps) {
   const searchParams = useSearchParams();
-  return <ProductsGrid key={searchParams.toString()} {...props} />;
+  const [isPending, startTransition] = useTransition();
+
+  return (
+    <ProductsGrid
+      key={searchParams.toString()}
+      {...props}
+      isPending={isPending}
+      startTransition={startTransition}
+    />
+  );
 }
 
 function ProductsGrid({
@@ -68,7 +77,9 @@ function ProductsGrid({
   totalCount,
   page,
   pageSize,
-}: ProductsContentProps) {
+  isPending,
+  startTransition,
+}: ProductsGridProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -81,6 +92,7 @@ function ProductsGrid({
   const [bulkError, setBulkError] = useState("");
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [newProductOpen, setNewProductOpen] = useState(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
   function updateFilters(next: { brand?: BrandFilter; category?: string; q?: string }) {
     const params = new URLSearchParams(searchParams.toString());
@@ -97,15 +109,14 @@ function ProductsGrid({
     if (!nextQ) params.delete("q");
     else params.set("q", nextQ);
 
-    // Any filter change invalidates whatever page you were on.
     params.delete("page");
 
     const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname);
+    startTransition(() => {
+      router.replace(query ? `${pathname}?${query}` : pathname);
+    });
   }
 
-  // Debounced so typing doesn't fire a navigation (and a fresh DB query)
-  // on every keystroke — only once typing pauses.
   useEffect(() => {
     if (search === urlSearch) return;
     const timeout = setTimeout(() => updateFilters({ q: search }), 400);
@@ -122,7 +133,9 @@ function ProductsGrid({
     if (nextPage <= 1) params.delete("page");
     else params.set("page", String(nextPage));
     const query = params.toString();
-    router.push(query ? `${pathname}?${query}` : pathname);
+    startTransition(() => {
+      router.push(query ? `${pathname}?${query}` : pathname);
+    });
   }
 
   const categoriesForBrand =
@@ -195,6 +208,26 @@ function ProductsGrid({
           <Button variant="outline" asChild>
             <Link href="/categories">Manage Categories</Link>
           </Button>
+          <Sheet open={bulkImportOpen} onOpenChange={setBulkImportOpen}>
+            <SheetTrigger asChild>
+              <Button variant="outline">Bulk Import</Button>
+            </SheetTrigger>
+            <SheetContent className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
+              <SheetHeader>
+                <SheetTitle>Bulk Import Products</SheetTitle>
+                <SheetDescription>
+                  Upload cleaned images to R2 and create products in one batch.
+                </SheetDescription>
+              </SheetHeader>
+              <div className="px-4 pb-4">
+                <BulkImportSheet
+                  categories={categories}
+                  defaultBrand={brand === "all" ? "kiddies-space-gh" : brand}
+                  onCompleted={() => router.refresh()}
+                />
+              </div>
+            </SheetContent>
+          </Sheet>
           <Sheet open={newProductOpen} onOpenChange={setNewProductOpen}>
             <SheetTrigger asChild>
               <Button>+ New Product</Button>
@@ -263,6 +296,12 @@ function ProductsGrid({
             </SelectContent>
           </Select>
         )}
+        {isPending && (
+          <span className="flex items-center gap-1.5 text-xs text-black/50">
+            <Loader2 className="size-3.5 animate-spin" />
+            Updating...
+          </span>
+        )}
         {products.length > 0 && (
           <label className="ml-auto flex items-center gap-2 text-xs text-black/50">
             <Checkbox checked={allOnPageSelected} onCheckedChange={toggleSelectAllOnPage} />
@@ -277,6 +316,7 @@ function ProductsGrid({
             {selectedOnPage.length} selected
           </p>
           <Button size="sm" onClick={() => handleBulkSetActive(true)} disabled={bulkSubmitting}>
+            {bulkSubmitting && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
             Set Active
           </Button>
           <Button
@@ -304,7 +344,11 @@ function ProductsGrid({
           No products match these filters.
         </p>
       ) : (
-        <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div
+          className={`mt-6 grid grid-cols-1 gap-5 transition-opacity sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${
+            isPending ? "pointer-events-none opacity-50" : ""
+          }`}
+        >
           {products.map((product) => {
             const category = categories.find((c) => c.id === product.categoryId);
             const parentCategory = category?.parentId
@@ -380,7 +424,7 @@ function ProductsGrid({
           <Button
             variant="outline"
             onClick={() => goToPage(page - 1)}
-            disabled={page <= 1}
+            disabled={page <= 1 || isPending}
           >
             Previous
           </Button>
@@ -390,7 +434,7 @@ function ProductsGrid({
           <Button
             variant="outline"
             onClick={() => goToPage(page + 1)}
-            disabled={page >= totalPages}
+            disabled={page >= totalPages || isPending}
           >
             Next
           </Button>

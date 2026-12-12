@@ -2,6 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@luxe/database";
+import { toPrismaBrand } from "@/lib/brands";
+import {
+  buildVariantsFromRow,
+  isBrandKey,
+  resolveCategoryForRow,
+} from "@/lib/bulk-import-matcher";
 import { requireAction } from "@/lib/permissions";
 import { MAX_PRODUCT_IMAGES } from "@/lib/products";
 import {
@@ -11,8 +17,63 @@ import {
   type AddVariantInput,
   type CreateProductInput,
 } from "@/lib/products-core";
-import { deleteR2Object } from "@/lib/r2";
+import { deleteR2Object, uploadR2Object } from "@/lib/r2";
 import { safeRevalidatePath } from "@/lib/safe-revalidate";
+
+const MIN_ACTIVE_PRICE_PESEWAS = 5000; // GH₵50.00
+
+export interface BulkImportRowPayload {
+  ref: string;
+  name: string;
+  brandName?: string;
+  categoryHint?: string;
+  color?: string;
+  sizes?: string[];
+  price?: string | number;
+  description?: string;
+  material?: string;
+  isNewIn?: boolean;
+  /** Keys matching files in FormData, e.g. ["img_0_0", "img_0_1"] */
+  imageKeys: string[];
+}
+
+export interface BulkImportSummary {
+  createdCount: number;
+  needsReviewCount: number;
+  results: {
+    name: string;
+    status: "created" | "skipped";
+    slug?: string;
+    categoryName?: string;
+    needsCategoryReview?: boolean;
+    error?: string;
+  }[];
+}
+
+function hasCompleteProductDetails(input: {
+  name?: string;
+  description?: string;
+  imageCount: number;
+  sizes?: string[];
+  variantCount: number;
+}): boolean {
+  const cleanName = (input.name ?? "").trim();
+  const cleanDesc = (input.description ?? "").trim();
+  const isGenericName =
+    cleanName.length < 3 ||
+    /^(item|kids\s+item|product|bag|top|dress|shoes?|ghc|ghs)(\s*\(ks_[^)]+\))?$/i.test(cleanName);
+
+  const validSizes = (input.sizes ?? []).map((s) => String(s).trim()).filter(Boolean);
+
+  return (
+    input.imageCount > 0 &&
+    !isGenericName &&
+    cleanDesc.length >= 3 &&
+    cleanDesc !== "No description yet." &&
+    validSizes.length > 0 &&
+    input.variantCount > 0
+  );
+}
 
 export async function createProduct(
   input: CreateProductInput,
@@ -26,6 +87,152 @@ export async function createProduct(
 // export unguarded (it can never become a client-callable server action
 // on its own, regardless of what imports it).
 export { createProductCore as createProductInternal };
+
+export async function bulkImportProducts(
+  formData: FormData,
+): Promise<{ error?: string; summary?: BulkImportSummary }> {
+  const guard = await requireAction("PRODUCTS_CREATE");
+  if (guard.error) return { error: guard.error };
+
+  const rawBrand = String(formData.get("brand") ?? "");
+  if (!isBrandKey(rawBrand)) {
+    return { error: "Select a valid store." };
+  }
+
+  const ghsRate = Math.max(0.01, Number(formData.get("ghsRate") ?? 20) || 20);
+  const defaultStock = Math.max(0, Math.round(Number(formData.get("defaultStock") ?? 0) || 0));
+  const activateConfident = formData.get("activateConfident") === "true";
+
+  const rawRowsJson = String(formData.get("rows") ?? "[]");
+  let rows: BulkImportRowPayload[] = [];
+  try {
+    const parsed = JSON.parse(rawRowsJson);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return { error: "No products found in the import payload." };
+    }
+    rows = parsed;
+  } catch {
+    return { error: "Invalid product batch payload." };
+  }
+
+  const prismaBrand = toPrismaBrand(rawBrand);
+  const categories = await prisma.category.findMany({ where: { brand: prismaBrand } });
+  const fallbackCategory =
+    categories.find((c) => /uncategorized|other|general/i.test(c.name)) ?? categories[0];
+
+  if (!fallbackCategory) {
+    return { error: "Create at least one category for this store before bulk importing." };
+  }
+
+  const summary: BulkImportSummary = {
+    createdCount: 0,
+    needsReviewCount: 0,
+    results: [],
+  };
+
+  for (const row of rows) {
+    const matched = resolveCategoryForRow(row.categoryHint, row.name, categories);
+    const chosenCategory = matched ?? fallbackCategory;
+    const isConfident = Boolean(matched);
+
+    const uploadedUrls: string[] = [];
+    const keys = (row.imageKeys ?? []).slice(0, MAX_PRODUCT_IMAGES);
+    for (let i = 0; i < keys.length; i++) {
+      const entry = formData.get(keys[i]);
+      if (!(entry instanceof File) || entry.size === 0) continue;
+
+      const buf = Buffer.from(await entry.arrayBuffer());
+      const contentType =
+        entry.type && entry.type.startsWith("image/") ? entry.type : "image/png";
+      const ext =
+        contentType === "image/jpeg"
+          ? ".jpg"
+          : contentType === "image/webp"
+            ? ".webp"
+            : contentType === "image/avif"
+              ? ".avif"
+              : ".png";
+
+      const safeRef = (row.ref || row.name || "item")
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, "-")
+        .slice(0, 50);
+      const key = `products/${rawBrand}/${safeRef}-${i + 1}-${Date.now()}${ext}`;
+      const publicUrl = await uploadR2Object(key, buf, contentType);
+      uploadedUrls.push(publicUrl);
+    }
+
+    const variants = buildVariantsFromRow(
+      {
+        ref: row.ref,
+        name: row.name,
+        category: row.categoryHint,
+        color: row.color,
+        sizes: row.sizes,
+        price: row.price,
+        description: row.description,
+        images: [],
+      },
+      { ghsRate, defaultStock },
+    );
+
+    const minVariantPriceGhs =
+      variants.length > 0
+        ? Math.min(...variants.map((v) => Number(v.priceGhs) || 0))
+        : 0;
+    const meetsPriceThreshold = minVariantPriceGhs >= MIN_ACTIVE_PRICE_PESEWAS;
+    const hasFullDetails = hasCompleteProductDetails({
+      name: row.name,
+      description: row.description,
+      imageCount: uploadedUrls.length,
+      sizes: row.sizes,
+      variantCount: variants.length,
+    });
+
+    const canActivate =
+      isConfident && activateConfident && meetsPriceThreshold && hasFullDetails;
+
+    if (!canActivate) {
+      summary.needsReviewCount++;
+    }
+
+    const created = await createProductCore({
+      name: row.name,
+      brandName: row.brandName ?? "",
+      brand: rawBrand,
+      categoryId: chosenCategory.id,
+      description: row.description ?? "",
+      material: row.material ?? "",
+      images: uploadedUrls,
+      isNewIn: Boolean(row.isNewIn),
+      // Never auto-activate when category wasn't matched, price < GH₵50, or details are incomplete
+      isActive: canActivate,
+      variants,
+    });
+
+    if (created.error) {
+      summary.results.push({
+        name: row.name || "(Unnamed)",
+        status: "skipped",
+        categoryName: chosenCategory.name,
+        needsCategoryReview: !canActivate,
+        error: created.error,
+      });
+    } else {
+      summary.createdCount++;
+      summary.results.push({
+        name: row.name,
+        status: "created",
+        slug: created.slug,
+        categoryName: chosenCategory.name,
+        needsCategoryReview: !canActivate,
+      });
+    }
+  }
+
+  revalidatePath("/products");
+  return { summary };
+}
 
 export async function updateProduct(
   productId: string,

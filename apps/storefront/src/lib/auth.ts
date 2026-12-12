@@ -7,7 +7,7 @@ import { ORDERS_EMAIL_FROM, resend } from "@/lib/resend";
 // Fully separate from the admin app's Better-Auth instance (apps/admin) —
 // different secret, different cookie, different tables (prefixed
 // Customer* below) — a customer session must never be valid on the admin
-// subdomain, or vice versa, even though both share the same Neon database.
+// subdomain, or vice versa, even though both share the same database.
 //
 // Each brand also lives on its own subdomain (ogluxemen.luxeallfashion.com,
 // etc.) — a login started there sends an Origin header that doesn't match
