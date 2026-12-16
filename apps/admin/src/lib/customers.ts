@@ -19,7 +19,7 @@ export interface AdminCustomer {
 
 type PrismaCustomerWithOrders = Customer & {
   orders: (Order & {
-    deliveryRegion: DeliveryRegion;
+    deliveryRegion: DeliveryRegion | null;
     items: (OrderItem & { product: Product; variant: ProductVariant })[];
   })[];
 };
@@ -41,7 +41,7 @@ export function mapAdminCustomer(customer: PrismaCustomerWithOrders): AdminCusto
   let lastOrderAt: Date | null = null;
 
   for (const order of customer.orders) {
-    if (order.paymentStatus !== "PAID") continue;
+    if (order.paymentStatus !== "PAID" || order.status === "CANCELLED") continue;
     for (const item of order.items) brands.add(fromPrismaBrand(item.product.brand));
     totalSpentGhs += order.totalGhs;
     orderCount += 1;
@@ -79,7 +79,7 @@ export function customerTopProducts(orders: AdminOrder[]): CustomerTopProduct[] 
   const byProduct = new Map<string, CustomerTopProduct>();
 
   for (const order of orders) {
-    if (order.paymentStatus !== "PAID") continue;
+    if (order.paymentStatus !== "PAID" || order.status === "Cancelled") continue;
     for (const item of order.items) {
       const existing = byProduct.get(item.productSlug);
       if (existing) {

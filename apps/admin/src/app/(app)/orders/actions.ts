@@ -68,7 +68,7 @@ export async function updateOrderStatus(
   // final status being changed at all), regardless of what the client
   // sends.
   const currentStatus = fromPrismaOrderStatus(order.status);
-  if (!allowedNextStatuses(currentStatus).includes(status)) {
+  if (!allowedNextStatuses(currentStatus, (order.channel ?? "WEBSITE") !== "WEBSITE").includes(status)) {
     return { error: `Can't change from ${currentStatus} to ${status}.` };
   }
 

@@ -107,10 +107,10 @@ export async function markOrderPaid(orderId: string, amountPaid: number): Promis
   // A cancelled order only alerts the shop: "order confirmed" would be untrue.
   if (claimed === "paid") try {
     const copy = await getPlacedEmailCopy();
-    const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer.name };
+    const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer?.name ?? "there" };
     await resend.emails.send({
       from: ORDERS_EMAIL_FROM,
-      to: order.customer.email,
+      to: order.customer?.email ?? "",
       subject: applyOrderEmailTokens(copy.subject, vars),
       html: renderOrderEmailHtml({
         heading: applyOrderEmailTokens(copy.heading, vars),
@@ -143,7 +143,7 @@ export async function markOrderPaid(orderId: string, amountPaid: number): Promis
         : `New order: LUX-${order.orderNumber}`,
       html: renderOrderEmailHtml({
         heading: `New order — LUX-${order.orderNumber}`,
-        introHtml: `<p>New order from <strong>${escapeHtml(order.contactName ?? order.customer.name)}</strong> (${escapeHtml(order.contactPhone ?? order.customer.phone)}, ${escapeHtml(order.customer.email)}).</p>${issueHtml}`,
+        introHtml: `<p>New order from <strong>${escapeHtml(order.contactName ?? order.customer?.name ?? "there")}</strong> (${escapeHtml(order.contactPhone ?? order.customer?.phone ?? "")}, ${escapeHtml(order.customer?.email ?? "")}).</p>${issueHtml}`,
         items,
         totalGhs: order.totalGhs,
         brand,

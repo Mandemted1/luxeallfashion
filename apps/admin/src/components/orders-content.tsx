@@ -23,6 +23,7 @@ import { brandLabel, type Brand, type BrandFilter } from "@/lib/brands";
 import { formatGhs } from "@/lib/currency";
 import { orderStatuses, type OrderStatus } from "@/lib/order-status";
 import {
+  channelLabel,
   formatPlacedAt,
   orderBrandPortionGhs,
   orderBrands,
@@ -45,9 +46,11 @@ const paymentBadgeClass: Record<PaymentStatus, string> = {
 export function OrdersContent({
   orders: initialOrders,
   hasMore: initialHasMore,
+  canRecordSale,
 }: {
   orders: AdminOrder[];
   hasMore: boolean;
+  canRecordSale: boolean;
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
@@ -100,7 +103,8 @@ export function OrdersContent({
     if (
       term &&
       !orderDisplayNumber(order).toLowerCase().includes(term) &&
-      !order.customerName.toLowerCase().includes(term)
+      !order.customerName.toLowerCase().includes(term) &&
+      !(/\d{3}/.test(term) && order.customerPhone.replace(/\D/g, "").includes(term.replace(/\D/g, "")))
     ) {
       return false;
     }
@@ -141,6 +145,11 @@ export function OrdersContent({
             Track every order, update its status, and see who it&apos;s for.
           </p>
         </div>
+        {canRecordSale && (
+          <Button asChild>
+            <Link href="/orders/new">+ Record a sale</Link>
+          </Button>
+        )}
         <BrandTabs value={brand} onChange={setBrand} />
       </div>
 
@@ -151,7 +160,7 @@ export function OrdersContent({
             type="text"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search order # or customer"
+            placeholder="Order #, name or phone"
             className="pl-8"
           />
         </div>
@@ -212,7 +221,12 @@ export function OrdersContent({
                         #{orderDisplayNumber(order)}
                       </Link>
                     </TableCell>
-                    <TableCell>{order.customerName}</TableCell>
+                    <TableCell>
+                      {order.customerName}
+                      {order.channel !== "WEBSITE" && (
+                        <span className="block text-xs text-black/50">{channelLabel[order.channel]} sale</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-black/60">
                       {brands.map(brandLabel).join(" + ")}
                     </TableCell>
@@ -243,6 +257,7 @@ export function OrdersContent({
                         orderId={order.id}
                         status={order.status}
                         paid={order.paymentStatus === "PAID"}
+                        recordedSale={order.channel !== "WEBSITE"}
                         onConfirm={(next) => handleStatusChange(order.id, next)}
                       />
                     </TableCell>

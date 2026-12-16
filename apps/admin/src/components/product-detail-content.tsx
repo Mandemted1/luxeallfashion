@@ -48,29 +48,53 @@ function StockCell({
   onCommit,
 }: {
   variant: AdminProductVariant;
-  onCommit: (variantId: string, quantity: number) => Promise<void>;
+  onCommit: (variantId: string, quantity: number, previous: number) => Promise<{ error?: string }>;
 }) {
   const [value, setValue] = useState(String(variant.quantity));
+  const [error, setError] = useState("");
+  // Follow the real number when it changes underneath (a sale, a refresh).
+  const [seen, setSeen] = useState(variant.quantity);
+  if (seen !== variant.quantity) {
+    setSeen(variant.quantity);
+    setValue(String(variant.quantity));
+  }
 
   async function commit() {
-    const quantity = Math.max(0, Number(value) || 0);
+    // An emptied box means "never mind", not zero.
+    if (value.trim() === "" || Number.isNaN(Number(value))) {
+      setValue(String(variant.quantity));
+      return;
+    }
+    const quantity = Math.max(0, Math.round(Number(value)));
     setValue(String(quantity));
-    if (quantity !== variant.quantity) await onCommit(variant.id, quantity);
+    if (quantity === variant.quantity) return;
+    setError("");
+    try {
+      const result = await onCommit(variant.id, quantity, variant.quantity);
+      if (result.error) setError(result.error);
+    } catch {
+      setError("Couldn't save. Try again.");
+      setValue(String(variant.quantity));
+    }
   }
 
   return (
-    <Input
-      type="number"
-      min={0}
-      value={value}
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-      aria-label={`Stock for ${variant.size} ${variant.colorName}`}
-      className="w-16 text-right"
-    />
+    <div className="flex flex-col items-end">
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+        aria-label={`Stock for ${variant.size} ${variant.colorName}`}
+        className="w-16 text-right"
+      />
+      {error && <p className="mt-1 max-w-40 text-right text-xs whitespace-normal text-red-600">{error}</p>}
+    </div>
   );
 }
 
@@ -81,7 +105,7 @@ function VariantRow({
   onRemove,
 }: {
   variant: AdminProductVariant;
-  onCommitStock: (variantId: string, quantity: number) => Promise<void>;
+  onCommitStock: (variantId: string, quantity: number, previous: number) => Promise<{ error?: string }>;
   onUpdate: (
     variantId: string,
     patch: { size: string; colorName: string; colorHex: string; priceGhs: number },
@@ -489,9 +513,10 @@ export function ProductDetailContent({
     }
   }
 
-  async function handleStockCommit(variantId: string, quantity: number) {
-    await updateVariantStock(variantId, quantity);
+  async function handleStockCommit(variantId: string, quantity: number, previous: number) {
+    const result = await updateVariantStock(variantId, quantity, previous);
     router.refresh();
+    return result;
   }
 
   async function handleVariantUpdate(

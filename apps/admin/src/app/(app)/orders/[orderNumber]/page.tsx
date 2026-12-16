@@ -6,13 +6,16 @@ import { OrderStatusControl } from "@/components/order-status-control";
 import { brandLabel } from "@/lib/brands";
 import { formatGhs } from "@/lib/currency";
 import {
+  channelLabel,
   mapAdminOrder,
+  paymentMethodLabel,
   orderBrands,
   orderDisplayNumber,
   orderSubtotalGhs,
   orderTotalGhs,
 } from "@/lib/orders";
 import { requirePageAccess } from "@/lib/permissions";
+import { buildReceiptText } from "@/lib/receipt";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 
 // Without this, Next.js can serve a cached render of admin-mutated data.
@@ -80,6 +83,7 @@ export default async function OrderDetailPage(
           orderId={order.id}
           status={order.status}
           paid={order.paymentStatus === "PAID"}
+          recordedSale={order.channel !== "WEBSITE"}
         />
       </div>
 
@@ -173,23 +177,44 @@ export default async function OrderDetailPage(
               Customer
             </p>
             <p className="mt-3 text-sm font-medium">{order.customerName}</p>
-            <p className="mt-1 text-sm text-black/60">{order.customerPhone}</p>
-            <p className="text-sm text-black/60">{order.customerEmail}</p>
-            <a
-              href={buildWhatsAppLink(order.customerPhone, whatsappMessage)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-4 block bg-black py-3 text-center text-xs font-medium uppercase tracking-[0.1em] text-white transition-colors hover:bg-stone-800"
-            >
-              Message on WhatsApp
-            </a>
+            {order.customerPhone && <p className="mt-1 text-sm text-black/60">{order.customerPhone}</p>}
+            {order.customerEmail && <p className="text-sm text-black/60">{order.customerEmail}</p>}
+            {order.channel !== "WEBSITE" && (
+              <p className="mt-2 text-xs text-black/50">
+                {channelLabel[order.channel]} sale
+                {order.paymentMethod ? `, paid by ${paymentMethodLabel[order.paymentMethod].toLowerCase()}` : ""}
+                {order.recordedByName ? `. Recorded by ${order.recordedByName}.` : "."}
+              </p>
+            )}
+            {order.paymentStatus === "PAID" && order.status !== "Cancelled" && (
+              <a
+                href={buildWhatsAppLink(order.customerPhone, buildReceiptText(order))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-4 block bg-black py-3 text-center text-xs font-medium uppercase tracking-[0.1em] text-white transition-colors hover:bg-stone-800"
+              >
+                Send receipt on WhatsApp
+              </a>
+            )}
+            {order.customerPhone && (
+              <a
+                href={buildWhatsAppLink(order.customerPhone, whatsappMessage)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 block border border-black/20 py-3 text-center text-xs font-medium uppercase tracking-[0.1em] transition-colors hover:border-black"
+              >
+                Message on WhatsApp
+              </a>
+            )}
           </div>
 
           <div className="border border-black/10 bg-white p-6">
             <p className="text-xs font-medium uppercase tracking-[0.1em] text-black/50">
               Delivery
             </p>
-            <p className="mt-3 text-sm font-medium">{order.deliveryRegion}</p>
+            <p className="mt-3 text-sm font-medium">
+              {order.deliveryRegion || (order.deliveryAddress ? "To be delivered" : "Taken from the shop")}
+            </p>
             <p className="mt-1 text-sm text-black/60">
               {order.deliveryAddress}
             </p>

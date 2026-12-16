@@ -401,15 +401,22 @@ export async function bulkSetProductActive(
 export async function updateVariantStock(
   variantId: string,
   quantity: number,
+  previous: number,
 ): Promise<{ error?: string }> {
   const guard = await requireAction("PRODUCTS_MANAGE_VARIANTS");
   if (guard.error) return guard;
 
   if (quantity < 0) return { error: "Stock can't be negative." };
-  await prisma.productVariant.update({
-    where: { id: variantId },
+  if (!Number.isFinite(quantity)) return { error: "Enter a number." };
+  // Only saves if stock is still what the admin was looking at.
+  const saved = await prisma.productVariant.updateMany({
+    where: { id: variantId, quantity: previous },
     data: { quantity: Math.round(quantity) },
   });
+  if (saved.count === 0) {
+    revalidatePath("/products", "layout");
+    return { error: "Stock changed since you opened this. Check the new number and try again." };
+  }
   revalidatePath("/products");
   return {};
 }

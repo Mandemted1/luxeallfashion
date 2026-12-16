@@ -25,7 +25,25 @@ export interface AdminOrderItem {
   unitPriceGhs: number;
 }
 
+export type SaleChannel = "WEBSITE" | "WHATSAPP" | "INSTAGRAM" | "WALK_IN";
+
+export const channelLabel: Record<SaleChannel, string> = {
+  WEBSITE: "Website",
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
+  WALK_IN: "Walk-in",
+};
+
+export const paymentMethodLabel = {
+  CASH: "Cash",
+  MOBILE_MONEY: "Mobile money",
+  BANK_TRANSFER: "Bank transfer",
+} as const;
+
 export interface AdminOrder {
+  channel: SaleChannel;
+  paymentMethod: keyof typeof paymentMethodLabel | null;
+  recordedByName: string | null;
   id: string;
   orderNumber: number; // display as LUX-{orderNumber}
   customerName: string;
@@ -85,8 +103,8 @@ export function orderBrands(order: AdminOrder): Brand[] {
 }
 
 type PrismaOrderWithRelations = Order & {
-  customer: Customer;
-  deliveryRegion: DeliveryRegion;
+  customer: Customer | null;
+  deliveryRegion: DeliveryRegion | null;
   items: (OrderItem & { product: Product; variant: ProductVariant })[];
 };
 
@@ -96,10 +114,13 @@ export function mapAdminOrder(order: PrismaOrderWithRelations): AdminOrder {
   return {
     id: order.id,
     orderNumber: order.orderNumber,
-    customerName: order.contactName ?? order.customer.name,
-    customerPhone: order.contactPhone ?? order.customer.phone,
-    customerEmail: order.customer.email,
-    deliveryRegion: order.deliveryRegion.name,
+    channel: order.channel ?? "WEBSITE",
+    paymentMethod: order.paymentMethod ?? null,
+    recordedByName: order.recordedByName ?? null,
+    customerName: order.contactName ?? order.customer?.name ?? "Walk-in customer",
+    customerPhone: order.contactPhone ?? order.customer?.phone ?? "",
+    customerEmail: order.customer?.email ?? "",
+    deliveryRegion: order.deliveryRegion?.name ?? "",
     deliveryAddress: order.deliveryAddress,
     status: fromPrismaOrderStatus(order.status),
     paymentStatus: order.paymentStatus,

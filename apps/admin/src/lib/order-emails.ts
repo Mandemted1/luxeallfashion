@@ -11,7 +11,7 @@ interface OrderForEmail {
   totalGhs: number;
   contactName: string | null;
   confirmationToken: string | null;
-  customer: { name: string; email: string };
+  customer: { name: string; email: string } | null;
   items: { quantity: number; priceGhs: number; product: { name: string } }[];
 }
 
@@ -28,19 +28,20 @@ export async function sendOrderStatusEmail(
   order: OrderForEmail,
   status: PrismaOrderStatus,
 ): Promise<void> {
-  if (status === "PLACED") return;
+  const email = order.customer?.email;
+  if (status === "PLACED" || !email) return;
 
   const [override, brand] = await Promise.all([
     prisma.orderEmailTemplate.findUnique({ where: { status } }),
     getEmailBrand(),
   ]);
   const copy = override ?? DEFAULT_ORDER_EMAIL_COPY[status];
-  const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer.name };
+  const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer?.name ?? "there" };
 
   try {
     await resend.emails.send({
       from: ORDERS_EMAIL_FROM,
-      to: order.customer.email,
+      to: email,
       subject: applyOrderEmailTokens(copy.subject, vars),
       html: renderOrderEmailHtml({
         heading: applyOrderEmailTokens(copy.heading, vars),

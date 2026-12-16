@@ -65,7 +65,9 @@ export function isFinalStatus(status: OrderStatus): boolean {
 // cancelled) — never back to an earlier stage. Delivered and Cancelled
 // are both final; nothing can follow either one. Enforced here so both
 // the UI and the server action share one definition of "valid next step".
-export function allowedNextStatuses(current: OrderStatus): OrderStatus[] {
+export function allowedNextStatuses(current: OrderStatus, recordedSale = false): OrderStatus[] {
+  // A sale typed in by mistake must be reversible, even once marked delivered.
+  if (recordedSale && current === "Delivered") return ["Cancelled"];
   if (isFinalStatus(current)) return [];
   const currentIndex = fulfillmentSequence.indexOf(current);
   const forward = fulfillmentSequence.slice(currentIndex + 1);

@@ -9,10 +9,12 @@ export function OrderStatusControl({
   orderId,
   status,
   paid,
+  recordedSale,
 }: {
   orderId: string;
   status: OrderStatus;
   paid: boolean;
+  recordedSale?: boolean;
 }) {
   const router = useRouter();
   async function handleConfirm(next: OrderStatus) {
@@ -24,7 +26,7 @@ export function OrderStatusControl({
 
   return (
     <div className="flex items-center gap-3">
-      <OrderStatusSelect orderId={orderId} status={status} paid={paid} onConfirm={handleConfirm} />
+      <OrderStatusSelect orderId={orderId} status={status} paid={paid} recordedSale={recordedSale} onConfirm={handleConfirm} />
     </div>
   );
 }

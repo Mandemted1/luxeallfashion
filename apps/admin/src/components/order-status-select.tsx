@@ -97,12 +97,14 @@ export function OrderStatusSelect({
   orderId,
   status,
   paid,
+  recordedSale = false,
   onConfirm,
 }: {
   orderId: string;
   status: OrderStatus;
   // Unpaid orders can only be cancelled.
   paid: boolean;
+  recordedSale?: boolean;
   onConfirm: (next: OrderStatus) => Promise<{ error?: string; eventId?: string }>;
 }) {
   const router = useRouter();
@@ -113,7 +115,7 @@ export function OrderStatusSelect({
   const [undoing, setUndoing] = useState(false);
   const [undoError, setUndoError] = useState("");
 
-  const next = allowedNextStatuses(status);
+  const next = allowedNextStatuses(status, recordedSale);
   const canCancel = next.includes("Cancelled");
   const reachable = new Set(paid ? next : next.filter((stage) => stage === "Cancelled"));
 
@@ -223,7 +225,7 @@ export function OrderStatusSelect({
           <AlertDialogHeader>
             <AlertDialogTitle>Change order status to {pending}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {pending && orderStatusChangeSendsEmail(pending)
+              {pending && !recordedSale && orderStatusChangeSendsEmail(pending)
                 ? "The customer will get an email letting them know — you'll have a few seconds to undo first."
                 : "The customer won't be notified about this change."}
               {pending === "Cancelled" && paid && " Its items go back into stock."}

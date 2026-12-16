@@ -279,6 +279,7 @@ function regionPerformanceFor(paidOrders: AdminOrder[], brand: BrandFilter): Reg
 
   for (const order of ordersForBrand(paidOrders, brand)) {
     const revenueGhs = revenueForBrand(order, brand);
+    if (!order.deliveryRegion) continue; // shop sales have no region
     const existing = byRegion.get(order.deliveryRegion);
     if (existing) {
       existing.revenueGhs += revenueGhs;
@@ -442,7 +443,9 @@ export async function getDashboardData(): Promise<DashboardData> {
   });
 
   const allOrders = orders.map(mapAdminOrder);
-  const paidOrders = allOrders.filter((order) => order.paymentStatus === "PAID");
+  // A cancelled order earned nothing, though the status chart still counts it.
+  const paidIncludingCancelled = allOrders.filter((order) => order.paymentStatus === "PAID");
+  const paidOrders = paidIncludingCancelled.filter((order) => order.status !== "Cancelled");
   const todayStart = startOfToday();
 
   const brandFilters: BrandFilter[] = ["all", ...ALL_BRANDS];
@@ -525,7 +528,7 @@ export async function getDashboardData(): Promise<DashboardData> {
   ) as Record<BrandFilter, StockAlerts>;
 
   const orderStatusBreakdownByBrand = Object.fromEntries(
-    brandFilters.map((brand) => [brand, orderStatusBreakdownFor(paidOrders, brand)]),
+    brandFilters.map((brand) => [brand, orderStatusBreakdownFor(paidIncludingCancelled, brand)]),
   ) as Record<BrandFilter, OrderStatusSlice[]>;
 
   const monthlyRevenueByBrand = Object.fromEntries(

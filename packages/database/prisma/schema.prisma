@@ -47,6 +47,7 @@ enum AdminPage {
 enum AdminAction {
   ORDERS_UPDATE_STATUS
   ORDERS_UNDO_STATUS
+  ORDERS_RECORD_SALE
   PRODUCTS_CREATE
   PRODUCTS_EDIT
   PRODUCTS_DELETE
@@ -513,6 +514,19 @@ model CustomerAddress {
 
 // ---------- Orders ----------
 
+enum SaleChannel {
+  WEBSITE
+  WHATSAPP
+  INSTAGRAM
+  WALK_IN
+}
+
+enum PaymentMethod {
+  CASH
+  MOBILE_MONEY
+  BANK_TRANSFER
+}
+
 enum OrderStatus {
   PLACED
   PROCESSING
@@ -535,11 +549,13 @@ model Order {
   // fit for customer/WhatsApp-facing display or a Paystack reference.
   orderNumber Int    @unique @default(autoincrement())
 
-  customerId String
-  customer   Customer @relation(fields: [customerId], references: [id])
+  // Null on sales recorded by hand in the admin (walk-in, WhatsApp...), which
+  // only have the contact name/phone below. Always set for website orders.
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
 
-  deliveryRegionId String
-  deliveryRegion   DeliveryRegion @relation(fields: [deliveryRegionId], references: [id])
+  deliveryRegionId String?
+  deliveryRegion   DeliveryRegion? @relation(fields: [deliveryRegionId], references: [id])
   deliveryAddress  String // free-text detail within the chosen region
 
   // Name and phone as typed for this order. A guest checkout never
@@ -547,6 +563,12 @@ model Order {
   // Null on orders placed before these existed (fall back to the customer).
   contactName  String?
   contactPhone String?
+
+  channel        SaleChannel    @default(WEBSITE)
+  paymentMethod  PaymentMethod?
+  recordedByName String?
+  // Sent by the record-sale screen so a double tap or retry saves one sale.
+  clientRef      String?        @unique
 
   status        OrderStatus   @default(PLACED)
   paymentStatus PaymentStatus @default(PENDING)

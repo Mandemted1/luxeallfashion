@@ -134,7 +134,7 @@ export default async function TrackOrderPage(props: PageProps<"/track/order">) {
               </div>
               <div className="mt-3 flex justify-between text-black/60">
                 <dt>Delivery region</dt>
-                <dd>{order.deliveryRegion.name}</dd>
+                <dd>{order.deliveryRegion?.name ?? "Shop"}</dd>
               </div>
             </dl>
           </div>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { prisma } from "@luxe/database";
 import { OrdersContent } from "@/components/orders-content";
 import { mapAdminOrder, ORDERS_PAGE_SIZE } from "@/lib/orders";
-import { requirePageAccess } from "@/lib/permissions";
+import { canDo, requirePageAccess } from "@/lib/permissions";
 
 export const metadata: Metadata = {
   title: "Orders | Luxe All Fashion Admin",
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 // (with its full item/product/variant joins) on every single page load.
 
 export default async function OrdersPage() {
-  await requirePageAccess("ORDERS");
+  const admin = await requirePageAccess("ORDERS");
 
   const orders = await prisma.order.findMany({
     include: {
@@ -32,6 +32,7 @@ export default async function OrdersPage() {
     <OrdersContent
       orders={orders.map(mapAdminOrder)}
       hasMore={orders.length === ORDERS_PAGE_SIZE}
+      canRecordSale={canDo(admin, "ORDERS_RECORD_SALE")}
     />
   );
 }

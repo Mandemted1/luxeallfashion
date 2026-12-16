@@ -23,6 +23,7 @@ export const ADMIN_PAGES: { key: AdminPage; label: string; href: string }[] = [
 // auto-grants, in the UI) view access to its `page`.
 export const ADMIN_ACTIONS: { key: AdminAction; page: AdminPage; label: string }[] = [
   { key: "ORDERS_UPDATE_STATUS", page: "ORDERS", label: "Update order status" },
+  { key: "ORDERS_RECORD_SALE", page: "ORDERS", label: "Record a sale" },
   { key: "ORDERS_UNDO_STATUS", page: "ORDERS", label: "Undo a status change" },
 
   { key: "PRODUCTS_CREATE", page: "PRODUCTS", label: "Create products" },
