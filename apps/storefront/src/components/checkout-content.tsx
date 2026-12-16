@@ -164,6 +164,10 @@ export function CheckoutContent({
       result = { error: `${CONNECTION_ERROR} You have not been charged.` };
     }
 
+    if (result.free && result.confirmationToken) {
+      router.push(`/checkout/complete?token=${result.confirmationToken}`);
+      return;
+    }
     if (result.error || !result.accessCode || !result.confirmationToken) {
       setSubmitError(result.error ?? "Could not start payment. Please try again.");
       setSubmitting(false);
@@ -451,7 +455,9 @@ export function CheckoutContent({
               disabled={submitting}
               className="mt-6 w-full bg-black py-4 text-sm font-medium uppercase tracking-[0.15em] text-white transition-colors hover:bg-stone-800 disabled:opacity-50"
             >
-              {submitting ? "Opening payment..." : `Pay ${formatGhs(totalGhs)}`}
+              {totalGhs === 0 && discountGhs > 0
+                ? submitting ? "Placing order..." : "Place order (nothing to pay)"
+                : submitting ? "Opening payment..." : `Pay ${formatGhs(totalGhs)}`}
             </button>
             <p className="mt-3 text-center text-xs text-black/50">
               Secure payment by Paystack. Delivery in 24–48 hours, exchanges within 24 hours of delivery.

@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BackButton } from "@/components/back-button";
-import { ProductGallery } from "@/components/product-gallery";
 import { ProductGrid } from "@/components/product-grid";
-import { ProductInfoPanel } from "@/components/product-info-panel";
+import { ProductView } from "@/components/product-view";
 import { SiteHeader } from "@/components/site-header";
 import { formatGhs } from "@/lib/currency";
 import { resizedSrc } from "@/lib/image-url";
@@ -48,16 +47,7 @@ export default async function ProductPage(
       <SiteHeader />
       <div className="px-4 pt-28 pb-20 sm:px-6 sm:pt-32 lg:px-10">
         <BackButton />
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-16">
-          <ProductGallery images={product.images} alt={product.name} />
-          <div className="lg:max-w-md">
-            <ProductInfoPanel
-              product={product}
-              description={product.description}
-              sizeOptions={product.sizes}
-            />
-          </div>
-        </div>
+        <ProductView key={product.slug} product={product} />
 
         {relatedProducts.length > 0 && (
           <section className="mt-24">

@@ -39,6 +39,10 @@ export const auth = betterAuth({
     "https://www.luxeallfashion.com",
     "https://*.luxeallfashion.com",
   ],
+  // Sign-up only goes through registerCustomer (account/actions.ts), which
+  // is rate limited. This closes the public route that would skip it; server
+  // calls to auth.api are unaffected.
+  disabledPaths: ["/sign-up/email"],
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,

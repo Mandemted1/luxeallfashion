@@ -24,6 +24,7 @@ export interface AdminProduct {
   description: string;
   material: string | null;
   images: string[];
+  imageColors: Record<string, string>;
   isActive: boolean;
   isNewIn: boolean;
   variants: AdminProductVariant[];
@@ -41,4 +42,19 @@ export function productPriceRangeGhs(product: AdminProduct): { min: number; max:
   const prices = product.variants.map((variant) => variant.priceGhs);
   if (prices.length === 0) return { min: 0, max: 0 };
   return { min: Math.min(...prices), max: Math.max(...prices) };
+}
+
+// With several colours, each colour gets its own set of photos.
+export const MAX_TOTAL_IMAGES = 20;
+
+export const readImageColors = (value: unknown): Record<string, string> =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, string>) : {};
+
+// Why one more photo of this colour can't be added, or null if it can.
+export function photoLimitError(images: string[], tags: Record<string, string>, color: string | null) {
+  if (images.length >= MAX_TOTAL_IMAGES) return `A product can have up to ${MAX_TOTAL_IMAGES} photos.`;
+  if (images.filter((url) => (tags[url] ?? null) === color).length >= MAX_PRODUCT_IMAGES) {
+    return `Up to ${MAX_PRODUCT_IMAGES} photos ${color ? `for ${color}` : "here"}.`;
+  }
+  return null;
 }

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, useTransition, type TransitionStartFunction } from "react";
+import { useEffect, useRef, useState, useTransition, type TransitionStartFunction } from "react";
 import { ImageOff, Loader2, Search } from "lucide-react";
 import { bulkSetProductActive } from "@/app/(app)/products/actions";
 import { BrandTabs } from "@/components/brand-tabs";
@@ -93,8 +93,11 @@ function ProductsGrid({
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const unsavedProduct = useRef(false);
 
-  function updateFilters(next: { brand?: BrandFilter; category?: string; q?: string }) {
+  const view = searchParams.get("view") ?? "";
+
+  function updateFilters(next: { brand?: BrandFilter; category?: string; q?: string; view?: string }) {
     const params = new URLSearchParams(searchParams.toString());
     const nextBrand = next.brand ?? brand;
     const nextCategory = next.category ?? categoryId;
@@ -108,6 +111,10 @@ function ProductsGrid({
 
     if (!nextQ) params.delete("q");
     else params.set("q", nextQ);
+
+    const nextView = next.view ?? view;
+    if (!nextView) params.delete("view");
+    else params.set("view", nextView);
 
     params.delete("page");
 
@@ -228,7 +235,14 @@ function ProductsGrid({
               </div>
             </SheetContent>
           </Sheet>
-          <Sheet open={newProductOpen} onOpenChange={setNewProductOpen}>
+          <Sheet
+            open={newProductOpen}
+            onOpenChange={(open) => {
+              if (!open && unsavedProduct.current && !window.confirm("Close and lose what you've entered?")) return;
+              if (!open) unsavedProduct.current = false;
+              setNewProductOpen(open);
+            }}
+          >
             <SheetTrigger asChild>
               <Button>+ New Product</Button>
             </SheetTrigger>
@@ -240,6 +254,9 @@ function ProductsGrid({
               <div className="px-4 pb-4">
                 <NewProductForm
                   categories={categories}
+                  onDirtyChange={(dirty) => {
+                    unsavedProduct.current = dirty;
+                  }}
                   onCreated={(slug) => {
                     setNewProductOpen(false);
                     router.push(`/products/${slug}`);
@@ -249,6 +266,26 @@ function ProductsGrid({
             </SheetContent>
           </Sheet>
         </div>
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-2" aria-label="Show">
+        {[
+          ["", "All"],
+          ["hidden", "Hidden"],
+          ["soldout", "Sold out"],
+          ["nodescription", "No description"],
+          ["noprice", "No price"],
+        ].map(([value, label]) => (
+          <Button
+            key={label}
+            size="sm"
+            variant={view === value ? "default" : "outline"}
+            aria-pressed={view === value}
+            onClick={() => updateFilters({ view: value })}
+          >
+            {label}
+          </Button>
+        ))}
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">

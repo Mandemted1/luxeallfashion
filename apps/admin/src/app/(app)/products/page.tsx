@@ -1,3 +1,4 @@
+import { readImageColors } from "@/lib/products";
 import type { Metadata } from "next";
 import { prisma } from "@luxe/database";
 import type { Prisma } from "@luxe/database";
@@ -32,7 +33,16 @@ export default async function ProductsPage(props: PageProps<"/products">) {
   const pageParam = typeof searchParams.page === "string" ? Number(searchParams.page) : 1;
   const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
 
-  const where: Prisma.ProductWhereInput = { deletedAt: null };
+  // Quick lists of products that need work.
+  const views: Record<string, Prisma.ProductWhereInput> = {
+    hidden: { isActive: false },
+    soldout: { variants: { some: {}, every: { quantity: 0 } } },
+    nodescription: { description: "" },
+    noprice: { OR: [{ variants: { none: {} } }, { variants: { some: { priceGhs: 0 } } }] },
+  };
+  const view = typeof searchParams.view === "string" && Object.hasOwn(views, searchParams.view) ? searchParams.view : "";
+
+  const where: Prisma.ProductWhereInput = { deletedAt: null, ...views[view] };
   if (brand !== "all") where.brand = toPrismaBrand(brand as Brand);
   if (categoryId !== "all") where.categoryId = categoryId;
   if (search) where.name = { contains: search, mode: "insensitive" };
@@ -59,6 +69,7 @@ export default async function ProductsPage(props: PageProps<"/products">) {
     description: product.description,
     material: product.material,
     images: product.images,
+    imageColors: readImageColors(product.imageColors),
     isActive: product.isActive,
     isNewIn: product.isNewIn,
     variants: product.variants.map((variant) => ({

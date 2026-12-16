@@ -277,13 +277,13 @@ export function TeamContent({
           <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">Team Members</p>
         </div>
         <div className="overflow-x-auto">
-          <Table className="min-w-[760px]">
+          <Table className="sm:min-w-[760px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Joined</TableHead>
+                <TableHead className="max-sm:hidden">Email</TableHead>
+                <TableHead className="max-sm:hidden">Role</TableHead>
+                <TableHead className="max-sm:hidden">Joined</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Access</TableHead>
                 <TableHead />
@@ -292,17 +292,19 @@ export function TeamContent({
             <TableBody>
               {adminUsers.map((admin) => (
                 <TableRow key={admin.id}>
-                  <TableCell className="font-medium">
+                  <TableCell className="font-medium max-sm:whitespace-normal">
                     {admin.name}
                     {admin.id === currentAdminId && <span className="ml-2 text-xs text-black/40">(you)</span>}
+                    <span className="block text-xs font-normal break-all whitespace-normal text-black/50 sm:hidden">{admin.email}</span>
+                    <span className="block text-[10px] font-normal text-black/50 sm:hidden">{admin.role}</span>
                   </TableCell>
-                  <TableCell className="text-black/60">{admin.email}</TableCell>
-                  <TableCell>
+                  <TableCell className="text-black/60 max-sm:hidden">{admin.email}</TableCell>
+                  <TableCell className="max-sm:hidden">
                     <Badge variant="outline" className="border-transparent bg-stone-100 text-stone-600">
                       {admin.role}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-black/60">{formatDate(admin.createdAt)}</TableCell>
+                  <TableCell className="text-black/60 max-sm:hidden">{formatDate(admin.createdAt)}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <Switch
@@ -310,16 +312,16 @@ export function TeamContent({
                         disabled={admin.id === currentAdminId}
                         onCheckedChange={() => handleToggleActive(admin.id)}
                       />
-                      <span className={`text-xs font-medium uppercase tracking-[0.06em] ${admin.isActive ? "text-emerald-700" : "text-stone-500"}`}>
+                      <span className={`max-sm:hidden text-xs font-medium uppercase tracking-[0.06em] ${admin.isActive ? "text-emerald-700" : "text-stone-500"}`}>
                         {admin.isActive ? "Active" : "Inactive"}
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-black/60">
+                  <TableCell className="text-black/60 max-sm:text-xs max-sm:whitespace-normal">
                     {admin.role === "OWNER" ? (
                       "Full access"
                     ) : (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 max-sm:flex-col max-sm:items-start">
                         <span className="text-xs">{permissionsSummary(admin)}</span>
                         <EditPermissionsDialog admin={admin} onSaved={() => router.refresh()} />
                       </div>
@@ -380,11 +382,11 @@ export function TeamContent({
           <p className="px-5 py-6 text-sm text-black/40">No pending invites.</p>
         ) : (
           <div className="overflow-x-auto">
-            <Table className="min-w-[480px]">
+            <Table className="sm:min-w-[480px]">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Email</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead className="max-sm:hidden">Role</TableHead>
                   <TableHead>Expires</TableHead>
                   <TableHead />
                 </TableRow>
@@ -394,8 +396,8 @@ export function TeamContent({
                   const expired = invite.expiresAt < new Date();
                   return (
                     <TableRow key={invite.id}>
-                      <TableCell>{invite.email}</TableCell>
-                      <TableCell className="text-black/60">{invite.role}</TableCell>
+                      <TableCell className="max-sm:break-all max-sm:whitespace-normal">{invite.email}</TableCell>
+                      <TableCell className="text-black/60 max-sm:hidden">{invite.role}</TableCell>
                       <TableCell className="text-black/60">
                         {expired ? <span className="text-red-600">Expired</span> : formatDate(invite.expiresAt)}
                       </TableCell>

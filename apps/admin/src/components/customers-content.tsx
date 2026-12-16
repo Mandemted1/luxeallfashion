@@ -116,16 +116,16 @@ export function CustomersContent({
 
       <Card className="mt-6 gap-0 py-0">
         <div className="overflow-x-auto">
-          <Table className="min-w-[840px]">
+          <Table className="sm:min-w-[840px]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Customer</TableHead>
-                <TableHead>Shops At</TableHead>
-                <TableHead>Segment</TableHead>
+                <TableHead className="max-sm:hidden">Shops At</TableHead>
+                <TableHead className="max-sm:hidden">Segment</TableHead>
                 <TableHead className="text-right">Orders</TableHead>
-                <TableHead className="text-right">Avg Order</TableHead>
+                <TableHead className="max-sm:hidden text-right">Avg Order</TableHead>
                 <TableHead className="text-right">Total Spent</TableHead>
-                <TableHead>Last Order</TableHead>
+                <TableHead className="max-sm:hidden">Last Order</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -138,28 +138,28 @@ export function CustomersContent({
               ) : (
                 filtered.map((customer) => (
                   <TableRow key={customer.id}>
-                    <TableCell>
+                    <TableCell className="max-sm:whitespace-normal max-sm:break-all">
                       <Link href={`/customers/${customer.id}`} className="font-medium hover:underline">
                         {customer.name}
                       </Link>
                       <p className="mt-0.5 text-xs text-black/50">{customer.email}</p>
                     </TableCell>
-                    <TableCell className="text-black/60">
+                    <TableCell className="max-sm:hidden text-black/60">
                       {customer.brands.length > 0
                         ? customer.brands.map(brandLabel).join(" + ")
                         : "–"}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-sm:hidden">
                       <SegmentBadge orderCount={customer.orderCount} />
                     </TableCell>
                     <TableCell className="text-right">{customer.orderCount}</TableCell>
-                    <TableCell className="text-right text-black/60">
+                    <TableCell className="max-sm:hidden text-right text-black/60">
                       {customer.orderCount > 0 ? formatGhs(customer.avgOrderGhs) : "–"}
                     </TableCell>
                     <TableCell className="text-right font-semibold">
                       {formatGhs(customer.totalSpentGhs)}
                     </TableCell>
-                    <TableCell className="text-black/60">
+                    <TableCell className="max-sm:hidden text-black/60">
                       {customer.lastOrderAt ? formatPlacedAt(customer.lastOrderAt) : "–"}
                     </TableCell>
                   </TableRow>

@@ -16,6 +16,7 @@ export interface StorefrontProduct {
   brandName: string | null;
   priceGhs: number; // lowest variant price
   images: string[];
+  imageColors: Record<string, string>;
   colors: StorefrontProductColor[];
   sizes: string[];
   // Quantity per colour and size — read it with stockFor().
@@ -39,6 +40,7 @@ function mapProduct(product: {
   brandName: string | null;
   description: string;
   images: string[];
+  imageColors?: unknown;
   categoryId: string;
   category: { name: string };
   variants: { size: string; colorName: string; colorHex: string; priceGhs: number; quantity: number }[];
@@ -65,6 +67,7 @@ function mapProduct(product: {
     brandName: product.brandName,
     priceGhs: prices.length > 0 ? Math.min(...prices) : 0,
     images: product.images.length > 0 ? product.images : [FALLBACK_IMAGE_SRC],
+    imageColors: (product.imageColors ?? {}) as Record<string, string>,
     colors: Array.from(colorsMap.values()),
     sizes: Array.from(sizesSet).sort(compareSizes),
     variantStock,

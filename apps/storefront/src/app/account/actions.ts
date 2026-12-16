@@ -3,6 +3,13 @@
 import { headers } from "next/headers";
 import { prisma } from "@luxe/database";
 import { auth } from "@/lib/auth";
+import { findCustomerByEmail, normalizeEmail } from "@/lib/customer-email";
+import { isRateLimited } from "@/lib/rate-limit";
+
+// Every sign-up sends an email in the shop's name. The per-visitor limit is
+// only held in one server's memory, so this site-wide one, counted in the
+// database, is the backstop against a script.
+const MAX_SIGNUPS_PER_TEN_MINUTES = 40;
 
 export async function registerCustomer(
   name: string,
@@ -10,9 +17,20 @@ export async function registerCustomer(
   phone: string,
   password: string,
 ): Promise<{ error?: string }> {
+  const requestHeaders = await headers();
+  const ip = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const tooMany = { error: "Too many attempts. Please wait a few minutes and try again." };
+  if (isRateLimited(`register:${ip}`, 8, 10 * 60_000)) return tooMany;
+  const recent = await prisma.customerAuthUser.count({
+    where: { createdAt: { gt: new Date(Date.now() - 10 * 60_000) } },
+  });
+  if (recent >= MAX_SIGNUPS_PER_TEN_MINUTES) return tooMany;
+
+  email = normalizeEmail(email);
+
   // A Customer row with this email but no authUserId is a guest checkout,
   // not a real account — registering should upgrade it, not reject it.
-  const existingByEmail = await prisma.customer.findUnique({ where: { email } });
+  const existingByEmail = await findCustomerByEmail(email);
   if (existingByEmail?.authUserId) {
     return { error: "An account with this email already exists." };
   }
@@ -24,7 +42,7 @@ export async function registerCustomer(
   // rather than a direct Prisma call.
   const signUpResult = await auth.api.signUpEmail({
     body: { name, email, password },
-    headers: await headers(),
+    headers: requestHeaders,
     asResponse: false,
   });
 

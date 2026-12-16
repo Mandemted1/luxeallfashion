@@ -6,6 +6,7 @@ import { useCart } from "@/lib/cart-context";
 import type { StorefrontProduct } from "@/lib/catalog";
 import { CONTACT_WHATSAPP_LOCAL } from "@/lib/contact-info";
 import { formatGhs } from "@/lib/currency";
+import { photosFor } from "@/lib/photos";
 import { SITE_URL } from "@/lib/site";
 import { stockFor } from "@/lib/variant-stock";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
@@ -14,22 +15,17 @@ interface ProductInfoPanelProps {
   product: StorefrontProduct;
   description: string;
   sizeOptions: string[];
+  selectedColor: string | undefined;
+  onSelectColor: (name: string) => void;
 }
 
 export function ProductInfoPanel({
   product,
   description,
   sizeOptions,
+  selectedColor,
+  onSelectColor: setSelectedColor,
 }: ProductInfoPanelProps) {
-  // Starts on a colour that can actually be bought.
-  const [selectedColor, setSelectedColor] = useState(
-    () =>
-      (
-        product.colors.find((color) =>
-          product.sizes.some((size) => stockFor(product.variantStock, size, color.name) > 0),
-        ) ?? product.colors[0]
-      )?.name,
-  );
   const [selectedSize, setSelectedSize] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sizeError, setSizeError] = useState(false);
@@ -65,7 +61,7 @@ export function ProductInfoPanel({
       slug: product.slug,
       name: product.name,
       priceGhs: product.priceGhs,
-      imageSrc: product.images[0],
+      imageSrc: photosFor(product, selectedColor)[0],
       size: selectedSize,
       colorName: selectedColor,
     }, stockFor(product.variantStock, selectedSize, selectedColor));

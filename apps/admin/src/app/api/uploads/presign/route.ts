@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getSessionAdmin } from "@/lib/permissions";
+import { canDo, getSessionAdmin, type AdminAction } from "@/lib/permissions";
 import { createPresignedUploadUrl } from "@/lib/r2";
 
 const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
@@ -12,18 +12,16 @@ const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 
-// HEIC/HEIF report as image/* but most browsers other than Safari can't
-// actually display them — everything else under image/* is safe to accept,
-// rather than trying to enumerate every MIME string a camera or OS might
-// report (e.g. some send "image/jpg" instead of the standard "image/jpeg").
-const BLOCKED_IMAGE_TYPES = ["image/heic", "image/heif"];
+// Only formats every browser can show. SVG is left out because it can carry
+// scripts, and HEIC because most browsers can't display it.
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/avif"];
 
-function isAllowedType(contentType: string): boolean {
-  if (contentType.startsWith("image/")) {
-    return !BLOCKED_IMAGE_TYPES.includes(contentType);
-  }
-  return ALLOWED_VIDEO_TYPES.includes(contentType);
-}
+// Who may put files where: any one of the listed permissions is enough.
+const FOLDER_ACTIONS: Record<string, AdminAction[]> = {
+  products: ["PRODUCTS_CREATE", "PRODUCTS_EDIT"],
+  homepage: ["HOMEPAGE_EDIT_CONTENT", "HOMEPAGE_EDIT_TILES", "HOMEPAGE_EDIT_PROMO_BANNER"],
+  "instagram-drafts": ["INSTAGRAM_DRAFTS_REVIEW"],
+};
 
 export async function POST(request: Request) {
   // Checks isActive, not just "has a valid session" — a deactivated
@@ -38,15 +36,26 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const filename = typeof body?.filename === "string" ? body.filename : "";
   const contentType = typeof body?.contentType === "string" ? body.contentType : "";
-  const folder = typeof body?.folder === "string" ? body.folder : "uploads";
+  const folder = typeof body?.folder === "string" ? body.folder : "";
   const size = typeof body?.size === "number" ? body.size : null;
 
-  if (!isAllowedType(contentType)) {
+  const actions = Object.hasOwn(FOLDER_ACTIONS, folder) ? FOLDER_ACTIONS[folder] : null;
+  if (!actions || !actions.some((action) => canDo(admin, action))) {
+    return NextResponse.json({ error: "You don't have permission to upload here." }, { status: 403 });
+  }
+
+  const isImage = ALLOWED_IMAGE_TYPES.includes(contentType);
+  if (!isImage && !ALLOWED_VIDEO_TYPES.includes(contentType)) {
     return NextResponse.json({ error: "Unsupported file type." }, { status: 400 });
   }
 
-  const maxBytes = contentType.startsWith("image/") ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
-  if (size !== null && size > maxBytes) {
+  const maxBytes = isImage ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  // The size is signed into the upload link, so storage refuses a file of any
+  // other length.
+  if (size === null || !Number.isInteger(size) || size <= 0) {
+    return NextResponse.json({ error: "That file looks empty." }, { status: 400 });
+  }
+  if (size > maxBytes) {
     const maxMb = Math.round(maxBytes / (1024 * 1024));
     return NextResponse.json(
       { error: `File is too large. Maximum size is ${maxMb}MB.` },
@@ -54,12 +63,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const safeFolder = folder.replace(/[^a-z0-9-]/gi, "");
   const extension = filename.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
-  const key = `${safeFolder || "uploads"}/${randomBytes(8).toString("hex")}.${extension}`;
+  const key = `${folder}/${randomBytes(8).toString("hex")}.${extension}`;
 
   try {
-    const { uploadUrl, publicUrl } = await createPresignedUploadUrl(key, contentType);
+    const { uploadUrl, publicUrl } = await createPresignedUploadUrl(key, contentType, size);
     return NextResponse.json({ uploadUrl, publicUrl });
   } catch (error) {
     console.error("[R2 presign error]", error);

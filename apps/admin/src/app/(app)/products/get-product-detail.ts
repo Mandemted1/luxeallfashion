@@ -1,3 +1,4 @@
+import { readImageColors } from "@/lib/products";
 import { prisma } from "@luxe/database";
 import { fromPrismaBrand } from "@/lib/brands";
 import type { AdminProduct } from "@/lib/products";
@@ -40,6 +41,7 @@ export async function getProductDetail(slug: string): Promise<ProductDetailData 
     description: product.description,
     material: product.material,
     images: product.images,
+    imageColors: readImageColors(product.imageColors),
     isActive: product.isActive,
     isNewIn: product.isNewIn,
     variants: product.variants.map((variant) => ({

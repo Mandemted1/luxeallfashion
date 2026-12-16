@@ -16,7 +16,7 @@ import {
   toPrismaOrderStatus,
   type OrderStatus,
 } from "@/lib/order-status";
-import { requireAction, requirePageAccess } from "@/lib/permissions";
+import { requireAction, requireOwner, requirePageAccess } from "@/lib/permissions";
 
 // The orders page loads its first page server-side and calls this for more
 // as the admin scrolls, instead of ever fetching every order ever placed
@@ -41,6 +41,61 @@ export async function loadMoreOrders(cursorOrderId: string): Promise<AdminOrder[
   });
 
   return orders.map(mapAdminOrder);
+}
+
+// Looks through every order, not only the ones already on screen.
+export async function searchOrders(term: string): Promise<AdminOrder[]> {
+  await requirePageAccess("ORDERS");
+
+  const text = term.trim().slice(0, 100);
+  if (text.length < 2) return [];
+  const number = text.match(/^#?\s*(?:lux[-\s]?)?(\d{1,9})$/i)?.[1];
+  const digits = text.replace(/\D/g, "");
+
+  const found = await prisma.$queryRaw<{ id: string }[]>`
+    select o.id from "Order" o left join "Customer" c on c.id = o."customerId"
+    where strpos(lower(coalesce(o."contactName", c.name, '')), lower(${text})) > 0
+       or o."orderNumber" = ${number ? Number(number) : -1}
+       or (${digits.length >= 3} and strpos(regexp_replace(coalesce(o."contactPhone", c.phone, ''), '[^0-9]', '', 'g'), ${digits}) > 0)
+    order by o."createdAt" desc limit 50`;
+
+  const orders = await prisma.order.findMany({
+    where: { id: { in: found.map((row) => row.id) } },
+    include: {
+      customer: true,
+      deliveryRegion: true,
+      items: { include: { product: true, variant: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  return orders.map(mapAdminOrder);
+}
+
+export async function saveOrderNote(orderId: string, note: string): Promise<{ error?: string }> {
+  const guard = await requireAction("ORDERS_UPDATE_STATUS");
+  if (guard.error) return guard;
+
+  const order = await prisma.order.update({
+    where: { id: orderId },
+    data: { adminNote: note.trim().slice(0, 1000) || null },
+    select: { orderNumber: true },
+  });
+  revalidatePath(`/orders/${order.orderNumber}`);
+  return {};
+}
+
+// Records that the money was sent back by hand. It doesn't move any money.
+export async function markOrderRefunded(orderId: string): Promise<{ error?: string }> {
+  const guard = await requireOwner();
+  if (guard.error) return guard;
+
+  const result = await prisma.order.updateMany({
+    where: { id: orderId, status: "CANCELLED", paymentStatus: "PAID" },
+    data: { paymentStatus: "REFUNDED" },
+  });
+  if (result.count === 0) return { error: "Only a cancelled, paid order can be marked refunded." };
+  revalidatePath("/orders");
+  return {};
 }
 
 // How long an admin has to undo a status change before the customer email

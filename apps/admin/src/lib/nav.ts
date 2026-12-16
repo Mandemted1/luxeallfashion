@@ -32,7 +32,8 @@ export const adminNav: {
     href: "/",
     icon: LayoutGrid,
     description: "Revenue, orders, and store performance at a glance.",
-    ownerOnly: false,
+    // Shows money, so owners only.
+    ownerOnly: true,
   },
   {
     label: "Orders",

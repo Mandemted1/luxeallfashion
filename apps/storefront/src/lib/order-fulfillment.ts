@@ -10,7 +10,15 @@ import { ORDERS_EMAIL_FROM, resend, SHOP_NOTIFICATION_EMAIL } from "@/lib/resend
 // usually arrive at almost the same moment, so the order is "claimed" inside
 // the transaction: only the caller that actually flips it to PAID touches
 // stock and sends emails. Returns whether the order is paid.
-export async function markOrderPaid(orderId: string, amountPaid: number): Promise<boolean> {
+// allOrNothing is for orders where no money changed hands: if the stock or the
+// discount code has run out, nothing happens and false is returned.
+class Unavailable extends Error {}
+
+export async function markOrderPaid(
+  orderId: string,
+  amountPaid: number,
+  { allOrNothing = false }: { allOrNothing?: boolean } = {},
+): Promise<boolean> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: { items: { include: { product: true } }, customer: true, discountCode: true },
@@ -87,13 +95,18 @@ export async function markOrderPaid(orderId: string, amountPaid: number): Promis
     }
 
     if (issues.length > 0) {
+      if (allOrNothing) throw new Unavailable();
       await tx.order.update({
         where: { id: order.id },
         data: { fulfillmentIssue: issues.join(" ") },
       });
     }
     return "paid";
+  }).catch((error) => {
+    if (error instanceof Unavailable) return "unavailable" as const;
+    throw error;
   });
+  if (claimed === "unavailable") return false;
   if (claimed === "already-paid") return true;
 
   const items = order.items.map((item) => ({

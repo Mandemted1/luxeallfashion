@@ -22,6 +22,7 @@ export default async function Home() {
   return (
     <>
       <SiteHeader transparentOverHero />
+      <h1 className="sr-only">Luxe All Fashion: OG Luxemen, Chicstyle and Kiddies Space GH</h1>
       {hero.heroMode === "VIDEO" ? (
         <HeroVideo
           videoSrc={hero.heroVideoUrl}

@@ -376,6 +376,8 @@ model Product {
   categoryId  String
   category    Category @relation(fields: [categoryId], references: [id])
   images      String[]
+  // Photo URL -> colour name, for photos that show one colour. Others show for all.
+  imageColors Json?
   isActive    Boolean  @default(true)
   // Admin-controlled, independent of brand/category — the storefront's
   // "New In" page shows only products with this on, not just recent ones.
@@ -580,6 +582,9 @@ model Order {
   // just flags it for an admin to resolve by hand (restock, refund,
   // follow up). Null means nothing went wrong.
   fulfillmentIssue String?
+
+  // Written by staff in the admin. Customers never see it.
+  adminNote String?
 
   subtotalGhs Int
   shippingGhs Int

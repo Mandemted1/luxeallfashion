@@ -22,6 +22,8 @@ export const auth = betterAuth({
       ? ["http://localhost:3000", "http://localhost:3001"]
       : []),
   ],
+  // Accounts are only made by accepting an invite, never by calling this directly.
+  disabledPaths: ["/sign-up/email"],
   emailAndPassword: {
     enabled: true,
     sendResetPassword: async ({ user, url }) => {

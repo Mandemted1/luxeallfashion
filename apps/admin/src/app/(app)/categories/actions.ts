@@ -86,6 +86,19 @@ export async function deleteCategory(id: string): Promise<{ error?: string }> {
     };
   }
 
+  // Deleted products kept for order history still belong to a category, so
+  // move them to another one in the same store before removing this one.
+  const archived = await prisma.product.count({ where: { categoryId: id } });
+  if (archived > 0) {
+    const category = await prisma.category.findUniqueOrThrow({ where: { id } });
+    const others = await prisma.category.findMany({ where: { brand: category.brand, id: { not: id } } });
+    const fallback = others.find((c) => c.id === category.parentId) ?? others[0];
+    if (!fallback) {
+      return { error: "Can't delete: past orders still refer to this category. Add another category first." };
+    }
+    await prisma.product.updateMany({ where: { categoryId: id }, data: { categoryId: fallback.id } });
+  }
+
   await prisma.category.delete({ where: { id } });
   revalidatePath("/categories");
   return {};

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import {
   addSocialLink,
@@ -291,11 +291,49 @@ function SocialLinksEditor({
 // triggers router.refresh(), which re-fetches `content` from the server
 // and, since it's a new object, changes the key and remounts the form
 // with the fresh values as its new starting draft.
+// The confirmation lives out here because the form is rebuilt after each save.
 export function HomepageContentEditor({ content }: { content: HomepageContent }) {
-  return <HomepageEditorForm key={JSON.stringify(content)} content={content} />;
+  const [notice, setNotice] = useState<{ text: string; ok: boolean; id: number } | null>(null);
+
+  useEffect(() => {
+    if (!notice?.ok) return;
+    const timeout = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(timeout);
+  }, [notice]);
+
+  // Runs one save and says how it went.
+  async function save(action: () => Promise<{ error?: string } | void>) {
+    try {
+      const result = (await action()) ?? {};
+      setNotice({ text: result.error ?? "Saved", ok: !result.error, id: Date.now() });
+      return result;
+    } catch {
+      const error = "Couldn't save. Check your connection and try again.";
+      setNotice({ text: error, ok: false, id: Date.now() });
+      return { error };
+    }
+  }
+
+  return (
+    <>
+      <HomepageEditorForm key={JSON.stringify(content)} content={content} save={save} />
+      <p
+        role="status"
+        className={notice ? `fixed right-4 bottom-4 z-50 max-w-xs px-4 py-3 text-sm text-white shadow-lg ${notice.ok ? "bg-emerald-700" : "bg-red-700"}` : "sr-only"}
+      >
+        {notice?.text}
+      </p>
+    </>
+  );
 }
 
-function HomepageEditorForm({ content }: { content: HomepageContent }) {
+function HomepageEditorForm({
+  content,
+  save,
+}: {
+  content: HomepageContent;
+  save: (action: () => Promise<{ error?: string } | void>) => Promise<{ error?: string }>;
+}) {
   const router = useRouter();
   const [draft, setDraft] = useState<HomepageContent>(content);
   const [tileErrors, setTileErrors] = useState<Partial<Record<HomepageTile["brand"], string>>>({});
@@ -314,7 +352,7 @@ function HomepageEditorForm({ content }: { content: HomepageContent }) {
   }
 
   async function saveTile(brand: HomepageTile["brand"], patch: Partial<HomepageTile>) {
-    const result = await updateHomepageTile(brand, patch);
+    const result = await save(() => updateHomepageTile(brand, patch));
     setTileErrors((current) => ({ ...current, [brand]: result.error ?? "" }));
     if (result.error) return;
     router.refresh();
@@ -334,7 +372,7 @@ function HomepageEditorForm({ content }: { content: HomepageContent }) {
   // the server rejected the change (e.g. no message set), leaving the
   // button showing "Active" for a banner that was still off underneath.
   async function savePromoBanner(brand: PromoBannerConfig["brand"], patch: Partial<PromoBannerConfig>) {
-    const result = await updatePromoBanner(brand, patch);
+    const result = await save(() => updatePromoBanner(brand, patch));
     setPromoBannerErrors((current) => ({ ...current, [brand]: result.error ?? "" }));
     if (result.error) return;
     updatePromoBannerLocal(brand, patch);
@@ -343,45 +381,45 @@ function HomepageEditorForm({ content }: { content: HomepageContent }) {
 
   async function setHeroMode(heroMode: HeroMode) {
     setDraft((current) => ({ ...current, heroMode }));
-    await updateHomepageContent({ heroMode });
+    await save(() => updateHomepageContent({ heroMode }));
     router.refresh();
   }
 
   async function saveHeroFields(patch: { heroCtaLabel: string; heroCtaHref: string }) {
-    const result = await updateHomepageContent(patch);
+    const result = await save(() => updateHomepageContent(patch));
     setHeroFieldsError(result.error ?? "");
     if (result.error) return;
     router.refresh();
   }
 
   async function saveNewsletterHeading(newsletterHeading: string) {
-    const result = await updateHomepageContent({ newsletterHeading });
+    const result = await save(() => updateHomepageContent({ newsletterHeading }));
     setNewsletterError(result.error ?? "");
     if (result.error) return;
     router.refresh();
   }
 
   async function savePopupField(patch: { popupHeading?: string; popupBody?: string }) {
-    const result = await updateHomepageContent(patch);
+    const result = await save(() => updateHomepageContent(patch));
     setPopupError(result.error ?? "");
     if (result.error) return;
     router.refresh();
   }
 
   async function handleAddSocialLink(platform: SocialPlatform, url: string) {
-    const result = await addSocialLink(platform, url);
+    const result = await save(() => addSocialLink(platform, url));
     if (result.error) return result;
     router.refresh();
     return result;
   }
 
   async function handleToggleSocialLink(id: string) {
-    await toggleSocialLink(id);
+    await save(() => toggleSocialLink(id));
     router.refresh();
   }
 
   async function handleRemoveSocialLink(id: string) {
-    await removeSocialLink(id);
+    await save(() => removeSocialLink(id));
     router.refresh();
   }
 
@@ -406,7 +444,9 @@ function HomepageEditorForm({ content }: { content: HomepageContent }) {
                 <Input
                   value={banner.message}
                   onChange={(e) => updatePromoBannerLocal(banner.brand, { message: e.target.value })}
-                  onBlur={() => savePromoBanner(banner.brand, { message: banner.message })}
+                  onBlur={() => {
+                    if (banner.message !== content.promoBanners.find((b) => b.brand === banner.brand)?.message) savePromoBanner(banner.brand, { message: banner.message });
+                  }}
                   placeholder="Promo message"
                   className="min-w-[240px] flex-1"
                 />
@@ -451,7 +491,7 @@ function HomepageEditorForm({ content }: { content: HomepageContent }) {
               error={heroFieldsError}
               onVideoUploaded={async (url) => {
                 setDraft((current) => ({ ...current, heroVideoUrl: url }));
-                await updateHomepageContent({ heroVideoUrl: url });
+                await save(() => updateHomepageContent({ heroVideoUrl: url }));
                 router.refresh();
               }}
               onFieldChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
@@ -513,7 +553,9 @@ function HomepageEditorForm({ content }: { content: HomepageContent }) {
           <Textarea
             value={draft.newsletterHeading}
             onChange={(e) => setDraft((current) => ({ ...current, newsletterHeading: e.target.value }))}
-            onBlur={() => saveNewsletterHeading(draft.newsletterHeading)}
+            onBlur={() => {
+              if (draft.newsletterHeading !== content.newsletterHeading) saveNewsletterHeading(draft.newsletterHeading);
+            }}
             rows={2}
             className="max-w-2xl"
           />

@@ -12,7 +12,7 @@
 import { prisma } from "@luxe/database";
 import { toPrismaBrand, type Brand } from "@/lib/brands";
 import { slugify } from "@/lib/categories";
-import { MAX_PRODUCT_IMAGES } from "@/lib/products";
+import { photoLimitError } from "@/lib/products";
 import { safeRevalidatePath } from "@/lib/safe-revalidate";
 
 export interface CreateProductInput {
@@ -23,6 +23,7 @@ export interface CreateProductInput {
   description: string;
   material: string;
   images: string[];
+  imageColors?: Record<string, string>;
   isNewIn: boolean;
   isActive?: boolean;
   variants?: {
@@ -36,13 +37,17 @@ export interface CreateProductInput {
 
 export async function createProductCore(
   input: CreateProductInput,
+  { allowSameName = false }: { allowSameName?: boolean } = {},
 ): Promise<{ error?: string; slug?: string }> {
   const name = input.name.trim();
   if (!name) return { error: "Enter a product name." };
 
-  const slug = slugify(name);
-  const existing = await prisma.product.findUnique({ where: { slug } });
-  if (existing) return { error: "A product with this name already exists." };
+  const base = slugify(name) || "product";
+  let slug = base;
+  for (let n = 2; await prisma.product.findUnique({ where: { slug } }); n += 1) {
+    if (!allowSameName) return { error: "A product with this name already exists." };
+    slug = `${base}-${n}`;
+  }
 
   const category = await prisma.category.findUnique({ where: { id: input.categoryId } });
   if (!category || category.brand !== toPrismaBrand(input.brand)) {
@@ -50,8 +55,11 @@ export async function createProductCore(
   }
 
   const images = input.images.filter((src) => src.trim().length > 0);
-  if (images.length > MAX_PRODUCT_IMAGES) {
-    return { error: `You can only upload up to ${MAX_PRODUCT_IMAGES} images per product.` };
+  const imageColors = input.imageColors ?? {};
+  // Added one at a time, so the same limits apply as on the product page.
+  for (let i = 0; i < images.length; i += 1) {
+    const limit = photoLimitError(images.slice(0, i), imageColors, imageColors[images[i]] ?? null);
+    if (limit) return { error: limit };
   }
 
   const variantInputs = input.variants ?? [];
@@ -94,6 +102,7 @@ export async function createProductCore(
       brand: toPrismaBrand(input.brand),
       categoryId: input.categoryId,
       images,
+      imageColors,
       isNewIn: input.isNewIn,
       // Can only go live with stock on the shelf — only honor isActive
       // when at least one variant came in with it, same rule

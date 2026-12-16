@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
-import { loadMoreOrders, updateOrderStatus } from "@/app/(app)/orders/actions";
+import { loadMoreOrders, searchOrders, updateOrderStatus } from "@/app/(app)/orders/actions";
 import { BrandTabs } from "@/components/brand-tabs";
 import { FacetedFilter } from "@/components/faceted-filter";
 import { OrderStatusSelect } from "@/components/order-status-select";
@@ -25,6 +25,7 @@ import { orderStatuses, type OrderStatus } from "@/lib/order-status";
 import {
   channelLabel,
   formatPlacedAt,
+  isAbandoned,
   orderBrandPortionGhs,
   orderBrands,
   orderDisplayNumber,
@@ -60,6 +61,8 @@ export function OrdersContent({
   const [statusFilter, setStatusFilter] = useState<Set<string>>(new Set());
   const [paymentFilter, setPaymentFilter] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  const [showAbandoned, setShowAbandoned] = useState(false);
+  const [found, setFound] = useState<{ term: string; orders: AdminOrder[] }>({ term: "", orders: [] });
 
   // A refresh (after a status change or undo) sends new rows; without this the
   // table would keep showing what it first loaded.
@@ -87,6 +90,22 @@ export function OrdersContent({
     }
   }
 
+  // Asks the server too, so older orders that aren't loaded can be found. The
+  // results are kept apart so "Load older orders" carries on from the right place.
+  useEffect(() => {
+    const query = search.trim();
+    if (query.length < 2) return;
+    const timeout = setTimeout(async () => {
+      try {
+        const results = await searchOrders(query);
+        setFound({ term: query.toLowerCase(), orders: results });
+      } catch {
+        // The loaded orders are still searched.
+      }
+    }, 350);
+    return () => clearTimeout(timeout);
+  }, [search, initialOrders]);
+
   async function handleStatusChange(orderId: string, status: OrderStatus) {
     const result = await updateOrderStatus(orderId, status);
     router.refresh();
@@ -98,7 +117,18 @@ export function OrdersContent({
   // Brand/search applied first, then counted per status/payment option, so
   // each facet's counts reflect "how many if I also picked this" rather
   // than collapsing to 0 once another facet is already narrowed down.
-  const byBrandAndSearch = orders.filter((order) => {
+  const loaded = new Set(orders.map((order) => order.id));
+  const searched =
+    term && found.term === term
+      ? [...orders, ...found.orders.filter((order) => !loaded.has(order.id))].sort(
+          (a, b) => b.placedAt.getTime() - a.placedAt.getTime(),
+        )
+      : orders;
+  // A search shows everything it matches, unpaid ones included.
+  const abandonedCount = orders.filter(isAbandoned).length;
+  const listed = term || showAbandoned ? searched : searched.filter((order) => !isAbandoned(order));
+
+  const byBrandAndSearch = listed.filter((order) => {
     if (brand !== "all" && !order.items.some((item) => item.brand === brand)) return false;
     if (
       term &&
@@ -182,19 +212,24 @@ export function OrdersContent({
             <X />
           </Button>
         )}
+        {abandonedCount > 0 && !term && (
+          <Button variant="ghost" size="sm" onClick={() => setShowAbandoned(!showAbandoned)}>
+            {showAbandoned ? "Hide" : "Show"} unpaid older than a day ({abandonedCount})
+          </Button>
+        )}
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_1px_8px_rgba(0,0,0,0.03)] ring-1 ring-foreground/8">
-        <Table className="min-w-[860px]">
+        <Table className="sm:min-w-[860px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Order</TableHead>
               <TableHead>Customer</TableHead>
-              <TableHead>Store</TableHead>
-              <TableHead>Placed</TableHead>
-              <TableHead>Payment</TableHead>
+              <TableHead className="max-sm:hidden">Store</TableHead>
+              <TableHead className="max-sm:hidden">Placed</TableHead>
+              <TableHead className="max-sm:hidden">Payment</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Total</TableHead>
+              <TableHead className="text-right max-sm:hidden">Total</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -220,20 +255,26 @@ export function OrdersContent({
                       >
                         #{orderDisplayNumber(order)}
                       </Link>
+                      {/* Columns hidden on a phone, stacked here instead */}
+                      <span className="mt-1 block font-semibold sm:hidden">{formatGhs(displayGhs)}</span>
+                      <span className="block text-[10px] font-medium tracking-[0.06em] text-black/50 uppercase sm:hidden">
+                        {order.paymentStatus}
+                        {order.fulfillmentIssue && <span className="block text-red-700">Needs attention</span>}
+                      </span>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-sm:whitespace-normal">
                       {order.customerName}
                       {order.channel !== "WEBSITE" && (
                         <span className="block text-xs text-black/50">{channelLabel[order.channel]} sale</span>
                       )}
                     </TableCell>
-                    <TableCell className="text-black/60">
+                    <TableCell className="text-black/60 max-sm:hidden">
                       {brands.map(brandLabel).join(" + ")}
                     </TableCell>
-                    <TableCell className="text-black/60">
+                    <TableCell className="text-black/60 max-sm:hidden">
                       {formatPlacedAt(order.placedAt)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-sm:hidden">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge
                           variant="outline"
@@ -261,7 +302,7 @@ export function OrdersContent({
                         onConfirm={(next) => handleStatusChange(order.id, next)}
                       />
                     </TableCell>
-                    <TableCell className="text-right font-semibold">
+                    <TableCell className="text-right font-semibold max-sm:hidden">
                       {formatGhs(displayGhs)}
                     </TableCell>
                   </TableRow>
@@ -278,8 +319,7 @@ export function OrdersContent({
             {loadingMore ? "Loading..." : "Load older orders"}
           </Button>
           <p className="text-xs text-black/40">
-            Filters only search what&apos;s loaded so far — load more if you&apos;re not
-            seeing an older order you expect.
+            Search finds any order. The Status and Payment filters cover loaded orders.
           </p>
         </div>
       )}

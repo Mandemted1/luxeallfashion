@@ -8,30 +8,46 @@ export function FileUploadInput({
   accept = "image/*",
   label = "Upload",
   onUploaded,
+  maxFiles = 1,
 }: {
   folder: string;
   accept?: string;
   label?: string;
-  onUploaded: (url: string) => void;
+  onUploaded: (url: string) => void | Promise<unknown>;
+  // Above 1, several files can be picked together.
+  maxFiles?: number;
 }) {
   const id = useId();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [progress, setProgress] = useState("");
 
   async function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
+    const input = event.target;
+    const picked = Array.from(input.files ?? []);
+    if (!picked.length) return;
 
     setUploading(true);
     setError("");
+    const files = picked.slice(0, Math.max(1, maxFiles));
+    let done = 0;
     try {
-      const url = await uploadFile(file, folder);
-      onUploaded(url);
+      // One after another, so each photo is saved before the next is added.
+      for (const file of files) {
+        setProgress(files.length > 1 ? `${done + 1} of ${files.length}` : "");
+        await onUploaded(await uploadFile(file, folder));
+        done += 1;
+      }
+      if (picked.length > files.length) {
+        setError(`Only ${files.length} added, that's the limit.`);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed.");
+      const message = err instanceof Error ? err.message : "Upload failed.";
+      setError(files.length > 1 ? `${done} of ${files.length} uploaded. ${message}` : message);
     } finally {
       setUploading(false);
-      event.target.value = "";
+      setProgress("");
+      input.value = "";
     }
   }
 
@@ -43,12 +59,13 @@ export function FileUploadInput({
           uploading ? "pointer-events-none opacity-50" : ""
         }`}
       >
-        {uploading ? "Uploading..." : label}
+        {uploading ? `Uploading ${progress}...`.replace(" ...", "...") : label}
       </label>
       <input
         id={id}
         type="file"
         accept={accept}
+        multiple={maxFiles > 1}
         disabled={uploading}
         onChange={handleChange}
         className="sr-only"

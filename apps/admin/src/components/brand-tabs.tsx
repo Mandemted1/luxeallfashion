@@ -18,7 +18,7 @@ export function BrandTabs({ value, onChange }: BrandTabsProps) {
           <TabsTrigger
             key={filter.value}
             value={filter.value}
-            className="shrink-0 focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none"
+            className="shrink-0 max-sm:px-1 max-sm:text-xs focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none"
           >
             {filter.label}
           </TabsTrigger>

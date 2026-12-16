@@ -5,7 +5,9 @@ import { headers } from "next/headers";
 import { prisma, type Brand as PrismaBrand } from "@luxe/database";
 import type { CartItem } from "@/lib/cart-context";
 import { auth } from "@/lib/auth";
+import { findCustomerByEmail, normalizeEmail } from "@/lib/customer-email";
 import { resolveDiscountCode } from "@/lib/discount";
+import { markOrderPaid } from "@/lib/order-fulfillment";
 import { initializeTransaction } from "@/lib/paystack";
 import { isValidPhone } from "@/lib/phone";
 import { isRateLimited } from "@/lib/rate-limit";
@@ -131,9 +133,19 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
   authorizationUrl?: string;
   accessCode?: string;
   confirmationToken?: string;
+  free?: boolean;
 }> {
   if (input.items.length === 0) return { error: "Your bag is empty." };
+  const fullName = String(input.fullName ?? "").trim();
+  const email = normalizeEmail(String(input.email ?? ""));
+  const address = String(input.address ?? "").trim();
+  if (!fullName || fullName.length > 100) return { error: "Enter your full name." };
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email address." };
+  if (!address || address.length > 500) return { error: "Enter your delivery address (up to 500 characters)." };
   if (!isValidPhone(input.phone)) return { error: "Enter a valid phone number." };
+  if (input.paymentMethod !== "mobile_money" && input.paymentMethod !== "card") {
+    return { error: "Choose how to pay." };
+  }
 
   const requestHeaders = await headers();
   const ip = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
@@ -191,11 +203,13 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
   // saved on the order itself (contactName/contactPhone below).
   let customer;
   try {
-    customer = await prisma.customer.upsert({
-      where: { email: input.email },
-      update: {},
-      create: { name: input.fullName, email: input.email, phone: input.phone },
-    });
+    customer =
+      (await findCustomerByEmail(email)) ??
+      (await prisma.customer.upsert({
+        where: { email },
+        update: {},
+        create: { name: fullName, email, phone: input.phone },
+      }));
   } catch {
     return { error: "Could not start your order. Please try again." };
   }
@@ -207,7 +221,7 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
   if (session && customer.authUserId === session.user.id) {
     await prisma.customer.update({
       where: { id: customer.id },
-      data: { name: input.fullName, phone: input.phone },
+      data: { name: fullName, phone: input.phone },
     });
 
     const existingDefault = await prisma.customerAddress.findFirst({
@@ -216,14 +230,14 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
     if (existingDefault) {
       await prisma.customerAddress.update({
         where: { id: existingDefault.id },
-        data: { deliveryRegionId: region.id, addressDetail: input.address },
+        data: { deliveryRegionId: region.id, addressDetail: address },
       });
     } else {
       await prisma.customerAddress.create({
         data: {
           customerId: customer.id,
           deliveryRegionId: region.id,
-          addressDetail: input.address,
+          addressDetail: address,
           isDefault: true,
         },
       });
@@ -239,8 +253,8 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
     data: {
       customerId: customer.id,
       deliveryRegionId: region.id,
-      deliveryAddress: input.address,
-      contactName: input.fullName,
+      deliveryAddress: address,
+      contactName: fullName,
       contactPhone: input.phone,
       subtotalGhs,
       shippingGhs: 0,
@@ -260,6 +274,15 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
     },
   });
 
+  // A discount covering everything: there is nothing for Paystack to charge.
+  if (totalGhs === 0 && discountGhs > 0) {
+    if (!(await markOrderPaid(order.id, 0, { allOrNothing: true }))) {
+      await prisma.order.update({ where: { id: order.id }, data: { status: "CANCELLED" } });
+      return { error: "That item or discount code has just run out. Check your bag and try again." };
+    }
+    return { confirmationToken, free: true };
+  }
+
   const reference = `LUX-${order.orderNumber}`;
   // "token" deliberately isn't named "reference" — Paystack appends its own
   // ?reference= (and ?trxref=) on redirect, and reusing that name produced
@@ -268,7 +291,7 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
   const callbackUrl = `${process.env.BETTER_AUTH_URL}/checkout/complete?token=${confirmationToken}`;
 
   const paystackResponse = await initializeTransaction({
-    email: input.email,
+    email,
     amountGhs: totalGhs,
     reference,
     callbackUrl,

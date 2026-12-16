@@ -149,6 +149,7 @@ export function NewsletterPopup({
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
+                aria-label="Your email"
                 placeholder="Your email"
                 className="border border-black/20 bg-white px-4 py-3 text-sm text-black placeholder:text-black/50 focus:border-black focus:outline-none"
               />

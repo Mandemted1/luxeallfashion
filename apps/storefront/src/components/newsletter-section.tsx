@@ -47,6 +47,7 @@ export function NewsletterSection({ heading }: { heading: string }) {
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              aria-label="Your email"
               placeholder="Your email"
               className="flex-1 bg-transparent text-xs uppercase tracking-[0.15em] text-black placeholder:text-black/50 focus:outline-none sm:text-sm"
             />

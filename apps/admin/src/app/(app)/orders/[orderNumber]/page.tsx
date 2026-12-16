@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@luxe/database";
+import { PackingSlip, PrintButton, RefundNotice, StaffNote } from "@/components/order-extras";
 import { OrderStatusControl } from "@/components/order-status-control";
 import { brandLabel } from "@/lib/brands";
 import { formatGhs } from "@/lib/currency";
@@ -14,7 +15,7 @@ import {
   orderSubtotalGhs,
   orderTotalGhs,
 } from "@/lib/orders";
-import { requirePageAccess } from "@/lib/permissions";
+import { canDo, requirePageAccess } from "@/lib/permissions";
 import { buildReceiptText } from "@/lib/receipt";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 
@@ -51,7 +52,7 @@ export async function generateMetadata(
 export default async function OrderDetailPage(
   props: PageProps<"/orders/[orderNumber]">,
 ) {
-  await requirePageAccess("ORDERS");
+  const admin = await requirePageAccess("ORDERS");
 
   const { orderNumber } = await props.params;
   const order = await findOrder(orderNumber);
@@ -64,7 +65,9 @@ export default async function OrderDetailPage(
   const whatsappMessage = `Hi ${order.customerName}, this is Luxe All Fashion regarding your order #${orderDisplayNumber(order)}.`;
 
   return (
-    <div>
+    <>
+    <PackingSlip order={order} />
+    <div className="print:hidden">
       <Link
         href="/orders"
         className="text-xs font-medium uppercase tracking-[0.1em] text-black/50 hover:text-black"
@@ -79,6 +82,7 @@ export default async function OrderDetailPage(
             {brands.map(brandLabel).join(" + ")} · {order.placedAt.toLocaleString("en-GB")}
           </p>
         </div>
+        <PrintButton />
         <OrderStatusControl
           orderId={order.id}
           status={order.status}
@@ -94,18 +98,22 @@ export default async function OrderDetailPage(
         </div>
       )}
 
+      {order.status === "Cancelled" && order.paymentStatus === "PAID" && order.totalGhs > 0 && (
+        <RefundNotice orderId={order.id} amount={formatGhs(order.totalGhs)} isOwner={admin.role === "OWNER"} />
+      )}
+
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <div className="border border-black/10 bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] border-collapse text-sm">
+              <table className="w-full sm:min-w-[560px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-black/10 text-left text-xs font-medium uppercase tracking-[0.08em] text-black/50">
-                    <th className="px-5 py-3 font-medium">Product</th>
-                    <th className="px-5 py-3 font-medium">Store</th>
-                    <th className="px-5 py-3 font-medium">Size / Color</th>
-                    <th className="px-5 py-3 text-center font-medium">Qty</th>
-                    <th className="px-5 py-3 text-right font-medium">Price</th>
+                    <th className="px-2 sm:px-5 py-3 font-medium">Product</th>
+                    <th className="px-2 sm:px-5 py-3 font-medium max-sm:hidden">Store</th>
+                    <th className="px-2 sm:px-5 py-3 font-medium">Size / Color</th>
+                    <th className="px-2 sm:px-5 py-3 text-center font-medium">Qty</th>
+                    <th className="px-2 sm:px-5 py-3 text-right font-medium">Price</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -114,18 +122,24 @@ export default async function OrderDetailPage(
                       key={`${item.productName}-${index}`}
                       className="border-b border-black/5 last:border-b-0"
                     >
-                      <td className="px-5 py-4 font-medium">
-                        {item.productName}
+                      <td className="px-2 sm:px-5 py-4 font-medium">
+                        <span className="flex items-center gap-3">
+                          {item.productImage && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={item.productImage} alt="" className="h-16 w-12 shrink-0 bg-stone-100 object-cover" />
+                          )}
+                          {item.productName}
+                        </span>
                       </td>
-                      <td className="px-5 py-4 text-black/60">
+                      <td className="px-2 sm:px-5 py-4 text-black/60 max-sm:hidden">
                         {brandLabel(item.brand)}
                       </td>
-                      <td className="px-5 py-4 text-black/60">
+                      <td className="px-2 sm:px-5 py-4 text-black/60">
                         {item.size}
                         {item.colorName ? ` · ${item.colorName}` : ""}
                       </td>
-                      <td className="px-5 py-4 text-center">{item.quantity}</td>
-                      <td className="px-5 py-4 text-right font-semibold">
+                      <td className="px-2 sm:px-5 py-4 text-center">{item.quantity}</td>
+                      <td className="px-2 sm:px-5 py-4 text-right font-semibold">
                         {formatGhs(item.unitPriceGhs * item.quantity)}
                       </td>
                     </tr>
@@ -172,6 +186,7 @@ export default async function OrderDetailPage(
         </div>
 
         <div className="flex flex-col gap-6">
+          <StaffNote orderId={order.id} note={order.adminNote} canEdit={canDo(admin, "ORDERS_UPDATE_STATUS")} />
           <div className="border border-black/10 bg-white p-6">
             <p className="text-xs font-medium uppercase tracking-[0.1em] text-black/50">
               Customer
@@ -222,5 +237,6 @@ export default async function OrderDetailPage(
         </div>
       </div>
     </div>
+    </>
   );
 }

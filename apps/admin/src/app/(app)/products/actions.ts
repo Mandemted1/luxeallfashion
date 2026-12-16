@@ -9,7 +9,7 @@ import {
   resolveCategoryForRow,
 } from "@/lib/bulk-import-matcher";
 import { requireAction } from "@/lib/permissions";
-import { MAX_PRODUCT_IMAGES } from "@/lib/products";
+import { MAX_PRODUCT_IMAGES, photoLimitError, readImageColors } from "@/lib/products";
 import {
   addVariantCore,
   createProductCore,
@@ -80,7 +80,7 @@ export async function createProduct(
 ): Promise<{ error?: string; slug?: string }> {
   const guard = await requireAction("PRODUCTS_CREATE");
   if (guard.error) return guard;
-  return createProductCore(input);
+  return createProductCore(input, { allowSameName: true });
 }
 
 // Trusted-internal only — see products-core.ts for why this is safe to
@@ -474,6 +474,18 @@ export async function updateVariant(
   const updated = await prisma.productVariant.update({ where: { id: variantId }, data });
   const product = await prisma.product.findUniqueOrThrow({ where: { id: updated.productId } });
 
+  // A renamed colour keeps its photos, unless another size still uses the old name.
+  if (updated.colorName !== variant.colorName) {
+    const stillUsed = await prisma.productVariant.count({
+      where: { productId: product.id, colorName: variant.colorName },
+    });
+    if (!stillUsed) {
+      const tags = readImageColors(product.imageColors);
+      for (const url of Object.keys(tags)) if (tags[url] === variant.colorName) tags[url] = updated.colorName;
+      await prisma.product.update({ where: { id: product.id }, data: { imageColors: tags } });
+    }
+  }
+
   revalidatePath(`/products/${product.slug}`);
   return {};
 }
@@ -508,18 +520,39 @@ export { addVariantCore as addVariantInternal };
 export async function addProductImage(
   productId: string,
   url: string,
+  color: string | null = null,
 ): Promise<{ error?: string }> {
   const guard = await requireAction("PRODUCTS_EDIT");
   if (guard.error) return guard;
 
   const product = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
-  if (product.images.length >= MAX_PRODUCT_IMAGES) {
-    return { error: `You can only upload up to ${MAX_PRODUCT_IMAGES} images per product.` };
-  }
+  const tags = readImageColors(product.imageColors);
+  const limit = photoLimitError(product.images, tags, color);
+  if (limit) return { error: limit };
   await prisma.product.update({
     where: { id: productId },
-    data: { images: [...product.images, url] },
+    data: { images: [...product.images, url], imageColors: color ? { ...tags, [url]: color } : tags },
   });
+  revalidatePath(`/products/${product.slug}`);
+  return {};
+}
+
+export async function setImageColor(
+  productId: string,
+  url: string,
+  color: string | null,
+): Promise<{ error?: string }> {
+  const guard = await requireAction("PRODUCTS_EDIT");
+  if (guard.error) return guard;
+
+  const product = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+  if (!product.images.includes(url)) return { error: "That photo is no longer there." };
+  const tags = readImageColors(product.imageColors);
+  delete tags[url];
+  const limit = photoLimitError(product.images.filter((image) => image !== url), tags, color);
+  if (limit) return { error: limit };
+  if (color) tags[url] = color;
+  await prisma.product.update({ where: { id: productId }, data: { imageColors: tags } });
   revalidatePath(`/products/${product.slug}`);
   return {};
 }
@@ -534,7 +567,10 @@ export async function removeProductImage(
   const product = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
   await prisma.product.update({
     where: { id: productId },
-    data: { images: product.images.filter((image) => image !== url) },
+    data: {
+      images: product.images.filter((image) => image !== url),
+      imageColors: Object.fromEntries(Object.entries(readImageColors(product.imageColors)).filter(([image]) => image !== url)),
+    },
   });
   // Best-effort — if this fails (e.g. the file was never an R2 object,
   // like the seeded /mock/products/... paths), the DB update above still

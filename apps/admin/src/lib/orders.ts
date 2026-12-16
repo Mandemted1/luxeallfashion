@@ -7,6 +7,7 @@ import type {
   ProductVariant,
 } from "@luxe/database";
 import { fromPrismaBrand, type Brand } from "@/lib/brands";
+import { readImageColors } from "@/lib/products";
 import { fromPrismaOrderStatus, type OrderStatus } from "@/lib/order-status";
 
 // Shared by the orders page, loadMoreOrders, and the client's own
@@ -57,12 +58,25 @@ export interface AdminOrder {
   // lost a race against another order's payment — see markOrderPaid in
   // the storefront. Null means nothing to resolve.
   fulfillmentIssue: string | null;
+  adminNote: string;
   placedAt: Date;
   shippingGhs: number;
   subtotalGhs: number;
   discountGhs: number;
   totalGhs: number;
   items: AdminOrderItem[];
+}
+
+// A website order that was never paid for, a day later: almost always someone
+// who left at the payment screen. Hidden from the list, never deleted, because
+// a slow payment can still arrive.
+export function isAbandoned(order: Pick<AdminOrder, "channel" | "paymentStatus" | "placedAt" | "fulfillmentIssue">): boolean {
+  return (
+    order.channel === "WEBSITE" &&
+    (order.paymentStatus === "PENDING" || order.paymentStatus === "FAILED") &&
+    !order.fulfillmentIssue &&
+    Date.now() - order.placedAt.getTime() > 24 * 60 * 60 * 1000
+  );
 }
 
 export function orderDisplayNumber(order: Pick<AdminOrder, "orderNumber">): string {
@@ -125,6 +139,7 @@ export function mapAdminOrder(order: PrismaOrderWithRelations): AdminOrder {
     status: fromPrismaOrderStatus(order.status),
     paymentStatus: order.paymentStatus,
     fulfillmentIssue: order.fulfillmentIssue,
+    adminNote: order.adminNote ?? "",
     placedAt: order.createdAt,
     shippingGhs: order.shippingGhs,
     subtotalGhs: order.subtotalGhs,
@@ -133,7 +148,11 @@ export function mapAdminOrder(order: PrismaOrderWithRelations): AdminOrder {
     items: order.items.map((item) => ({
       productName: item.product.name,
       productSlug: item.product.slug,
-      productImage: item.product.images[0] ?? null,
+      // The photo of the colour that was bought, when photos are tagged.
+      productImage:
+        item.product.images.find((url) => readImageColors(item.product.imageColors)[url] === item.variant.colorName) ??
+        item.product.images[0] ??
+        null,
       brand: fromPrismaBrand(item.product.brand),
       size: item.variant.size,
       colorName: item.variant.colorName,

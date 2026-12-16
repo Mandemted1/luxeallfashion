@@ -19,9 +19,23 @@ async function paidOrder(tx: Prisma.TransactionClient, orderId: string) {
   return order.paymentStatus === "PAID" || order.paymentStatus === "REFUNDED" ? order : null;
 }
 
+// A use was counted when the order was paid, unless the code had already run out.
+async function moveDiscountUse(
+  tx: Prisma.TransactionClient,
+  order: { discountCodeId: string | null; fulfillmentIssue: string | null },
+  by: 1 | -1,
+) {
+  if (!order.discountCodeId || order.fulfillmentIssue?.includes("usage limit")) return;
+  await tx.discountCode.updateMany({
+    where: { id: order.discountCodeId, ...(by < 0 ? { usageCount: { gt: 0 } } : {}) },
+    data: { usageCount: { increment: by } },
+  });
+}
+
 export async function returnStockForCancelledOrder(tx: Prisma.TransactionClient, orderId: string) {
   const order = await paidOrder(tx, orderId);
   if (!order) return;
+  await moveDiscountUse(tx, order, -1);
 
   if (order.fulfillmentIssue) {
     await tx.order.update({
@@ -43,6 +57,7 @@ export async function returnStockForCancelledOrder(tx: Prisma.TransactionClient,
 export async function takeStockForRestoredOrder(tx: Prisma.TransactionClient, orderId: string) {
   const order = await paidOrder(tx, orderId);
   if (!order) return;
+  await moveDiscountUse(tx, order, 1);
 
   if (order.fulfillmentIssue) {
     await tx.order.update({

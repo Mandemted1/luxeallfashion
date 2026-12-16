@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   addProductImage,
+  setImageColor,
   addVariant,
   deleteProduct,
   removeProductImage,
@@ -15,7 +16,7 @@ import {
   updateVariant,
   updateVariantStock,
 } from "@/app/(app)/products/actions";
-import { FileUploadInput } from "@/components/file-upload-input";
+import { ColorPhotos } from "@/components/color-photos";
 import { PencilIcon, TrashIcon } from "@/components/icons";
 import { StockBadge } from "@/components/stock-badge";
 import { Button } from "@/components/ui/button";
@@ -40,8 +41,11 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { brandLabel } from "@/lib/brands";
+import { ColorPicker, SizePicker } from "@/components/variant-pickers";
+import type { Brand } from "@/lib/brands";
 import { formatGhs } from "@/lib/currency";
-import { MAX_PRODUCT_IMAGES, type AdminProduct, type AdminProductVariant } from "@/lib/products";
+import { COLOR_OPTIONS, colorHexFor, isSizeless, nearestColorName } from "@/lib/variant-options";
+import { type AdminProduct, type AdminProductVariant } from "@/lib/products";
 
 function StockCell({
   variant,
@@ -167,13 +171,6 @@ function VariantRow({
       <TableRow className="bg-stone-50">
         <TableCell>
           <div className="flex items-center gap-2">
-            <input
-              type="color"
-              value={colorHex}
-              onChange={(event) => setColorHex(event.target.value)}
-              aria-label="Color"
-              className="h-8 w-8 shrink-0 border border-black/15 p-0"
-            />
             <Input
               type="text"
               value={size}
@@ -181,17 +178,39 @@ function VariantRow({
               placeholder="Size"
               className="w-16"
             />
-            <Input
-              type="text"
+            <select
               value={colorName}
-              onChange={(event) => setColorName(event.target.value)}
-              placeholder="Color"
-              className="w-24"
+              onChange={(event) => {
+                setColorName(event.target.value);
+                setColorHex(colorHexFor(event.target.value));
+              }}
+              aria-label="Colour"
+              className="h-9 rounded-md border border-black/15 bg-white px-2 text-sm"
+            >
+              {/* Older colour names stay selectable until changed */}
+              {!COLOR_OPTIONS.some(([name]) => name === variant.colorName) && (
+                <option value={variant.colorName}>{variant.colorName}</option>
+              )}
+              {COLOR_OPTIONS.map(([name]) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="color"
+              value={colorHex}
+              onChange={(event) => {
+                setColorHex(event.target.value);
+                setColorName(nearestColorName(event.target.value));
+              }}
+              aria-label="Pick a shade"
+              className="h-9 w-10 rounded-md border border-black/15 bg-white p-1"
             />
           </div>
-          {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+          {error && <p className="mt-1 text-xs whitespace-normal text-red-600">{error}</p>}
         </TableCell>
-        <TableCell className="text-black/50">{variant.sku}</TableCell>
+        <TableCell className="text-black/50 max-sm:hidden">{variant.sku}</TableCell>
         <TableCell className="text-right">
           <Input
             type="number"
@@ -207,7 +226,7 @@ function VariantRow({
           <StockCell variant={variant} onCommit={onCommitStock} />
         </TableCell>
         <TableCell className="text-right">
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 max-sm:flex-col">
             <Button size="xs" onClick={save} disabled={saving}>
               {saving ? "Saving..." : "Save"}
             </Button>
@@ -231,7 +250,7 @@ function VariantRow({
           {variant.size} · {variant.colorName}
         </div>
       </TableCell>
-      <TableCell className="text-black/50">{variant.sku}</TableCell>
+      <TableCell className="text-black/50 max-sm:hidden">{variant.sku}</TableCell>
       <TableCell className="text-right">{formatGhs(variant.priceGhs)}</TableCell>
       <TableCell className="text-right">
         <StockCell variant={variant} onCommit={onCommitStock} />
@@ -282,103 +301,94 @@ function VariantRow({
 
 function AddVariantForm({
   productId,
+  brand,
+  categoryName,
+  usualPrice,
   onAdded,
 }: {
   productId: string;
+  brand: Brand;
+  categoryName: string;
+  usualPrice: number | undefined;
   onAdded: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const [size, setSize] = useState("");
-  const [colorName, setColorName] = useState("");
-  const [colorHex, setColorHex] = useState("#151515");
-  const [priceCedis, setPriceCedis] = useState("");
-  const [quantity, setQuantity] = useState("0");
+  const [color, setColor] = useState("");
+  const [shadeHex, setShadeHex] = useState("");
+  const [priceCedis, setPriceCedis] = useState(usualPrice ? String(usualPrice / 100) : "");
+  const [quantity, setQuantity] = useState("1");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const chosenSize = size || (isSizeless(categoryName) ? "One Size" : "");
+    if (!chosenSize) return setError("Tap a size.");
     setSubmitting(true);
     setError("");
-
-    const result = await addVariant({
-      productId,
-      size,
-      colorName,
-      colorHex,
-      priceGhs: Math.round(Number(priceCedis) * 100),
-      quantity: Number(quantity),
-    });
-
-    setSubmitting(false);
-    if (result.error) {
-      setError(result.error);
-      return;
+    const colorName = color || "Assorted";
+    try {
+      const result = await addVariant({
+        productId,
+        size: chosenSize,
+        colorName,
+        colorHex: shadeHex || colorHexFor(colorName),
+        priceGhs: Math.round(Number(priceCedis) * 100),
+        quantity: Number(quantity),
+      });
+      if (result.error) return setError(result.error);
+      setSize("");
+      setColor("");
+      setShadeHex("");
+      setQuantity("1");
+      setOpen(false);
+      onAdded();
+    } catch {
+      setError("Couldn't save. Try again.");
+    } finally {
+      setSubmitting(false);
     }
-    setSize("");
-    setColorName("");
-    setPriceCedis("");
-    setQuantity("0");
-    onAdded();
+  }
+
+  if (!open) {
+    return (
+      <div className="border-t border-black/10 px-5 py-4">
+        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+          + Add size or colour
+        </Button>
+      </div>
+    );
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="flex flex-wrap items-end gap-3 border-t border-black/10 px-5 py-4"
-    >
-      <label className="flex flex-col gap-1 text-xs text-black/50">
-        Size
-        <Input
-          value={size}
-          onChange={(event) => setSize(event.target.value)}
-          placeholder="M"
-          className="w-20"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-black/50">
-        Color Name
-        <Input
-          value={colorName}
-          onChange={(event) => setColorName(event.target.value)}
-          placeholder="Black"
-          className="w-28"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-black/50">
-        Color
-        <input
-          type="color"
-          value={colorHex}
-          onChange={(event) => setColorHex(event.target.value)}
-          className="h-9 w-12 border border-black/15 bg-white p-1"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-black/50">
-        Price (GHS)
-        <Input
-          type="number"
-          min={0}
-          step="0.01"
-          value={priceCedis}
-          onChange={(event) => setPriceCedis(event.target.value)}
-          placeholder="160"
-          className="w-24"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-black/50">
-        Stock
-        <Input
-          type="number"
-          min={0}
-          value={quantity}
-          onChange={(event) => setQuantity(event.target.value)}
-          className="w-20"
-        />
-      </label>
-      <Button type="submit" disabled={submitting}>
-        Add Variant
-      </Button>
-      {error && <p className="w-full text-xs text-red-600">{error}</p>}
+    <form onSubmit={submit} className="flex flex-col gap-4 border-t border-black/10 px-5 py-4">
+      <SizePicker brand={brand} categoryName={categoryName} selected={size ? [size] : []} onToggle={(next) => setSize(next === size ? "" : next)} />
+      <ColorPicker
+        selected={color ? [color] : []}
+        onToggle={(next, hex) => {
+          // Functional, because a replaced shade calls this twice in a row.
+          setColor((current) => (current === next ? "" : next));
+          setShadeHex(hex);
+        }}
+      />
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-xs text-black/50">
+          Price (GHS)
+          <Input type="number" inputMode="decimal" min={0} step="0.01" value={priceCedis} onChange={(event) => setPriceCedis(event.target.value)} className="h-11 w-28" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-black/50">
+          Stock
+          <Input type="number" inputMode="numeric" min={0} value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-11 w-24" />
+        </label>
+        <Button type="submit" disabled={submitting} className="h-11">
+          {submitting ? "Adding..." : "Add"}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)} className="h-11">
+          Cancel
+        </Button>
+      </div>
+      {error && <p className="text-xs text-red-600">{error}</p>}
     </form>
   );
 }
@@ -449,6 +459,25 @@ export function ProductDetailContent({
     setDetailsError("");
     router.refresh();
   }
+
+  // Warns before closing the tab or following a link with unsaved changes.
+  useEffect(() => {
+    if (!detailsDirty) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    const click = (event: MouseEvent) => {
+      const link = (event.target as Element).closest?.("a[href]");
+      if (!link || link.getAttribute("target") === "_blank") return;
+      if (window.confirm("Leave without saving your changes?")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", click, true);
+    };
+  }, [detailsDirty]);
 
   async function handleSaveDetails() {
     setSavingDetails(true);
@@ -552,8 +581,14 @@ export function ProductDetailContent({
     }
   }
 
-  async function handleImageUploaded(url: string) {
-    const result = await addProductImage(product.id, url);
+  async function handleTagImage(url: string, color: string | null) {
+    const result = await setImageColor(product.id, url, color);
+    setImageError(result.error ?? "");
+    router.refresh();
+  }
+
+  async function handleImageUploaded(url: string, color: string | null) {
+    const result = await addProductImage(product.id, url, color);
     if (result.error) {
       setImageError(result.error);
       return;
@@ -563,6 +598,7 @@ export function ProductDetailContent({
   }
 
   async function handleRemoveImage(url: string) {
+    if (!window.confirm("Delete this photo? This can't be undone.")) return;
     if (activeImage === product.images.length - 1) {
       setActiveImage(Math.max(0, product.images.length - 2));
     }
@@ -593,39 +629,17 @@ export function ProductDetailContent({
                 />
               )}
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {product.images.map((image, index) => (
-                <div key={image} className="group relative h-16 w-16 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setActiveImage(index)}
-                    aria-label={`View image ${index + 1}`}
-                    className={`absolute inset-0 overflow-hidden rounded-lg border transition-colors ${
-                      index === activeImage ? "border-black" : "border-black/10 hover:border-black/30"
-                    }`}
-                  >
-                    <Image src={image} alt="" fill sizes="64px" className="object-cover" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleRemoveImage(image);
-                    }}
-                    aria-label="Remove image"
-                    className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black text-white opacity-100 shadow transition-opacity hover:bg-red-600 lg:opacity-0 lg:group-hover:opacity-100"
-                  >
-                    <TrashIcon className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
-              {product.images.length < MAX_PRODUCT_IMAGES && (
-                <FileUploadInput folder="products" label="Add Image" onUploaded={handleImageUploaded} />
-              )}
+            <div className="mt-4">
+              <ColorPhotos
+                images={product.images}
+                tags={product.imageColors}
+                colors={Array.from(new Set(product.variants.map((variant) => variant.colorName)))}
+                onUploaded={handleImageUploaded}
+                onRemove={handleRemoveImage}
+                onTag={handleTagImage}
+                onSelect={(url) => setActiveImage(product.images.indexOf(url))}
+              />
             </div>
-            <p className="mt-1 text-xs text-black/40">
-              {product.images.length} / {MAX_PRODUCT_IMAGES} images
-            </p>
             {imageError && <p className="mt-1 text-xs text-red-600">{imageError}</p>}
           </CardContent>
         </Card>
@@ -783,11 +797,11 @@ export function ProductDetailContent({
             </div>
             {product.variants.length > 0 && (
               <div className="overflow-x-auto">
-                <Table className="min-w-[480px]">
+                <Table className="sm:min-w-[480px]">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead>Size / Color</TableHead>
-                      <TableHead>SKU</TableHead>
+                      <TableHead className="max-sm:hidden">SKU</TableHead>
                       <TableHead className="text-right">Price</TableHead>
                       <TableHead className="text-right">Stock</TableHead>
                       <TableHead />
@@ -807,7 +821,13 @@ export function ProductDetailContent({
                 </Table>
               </div>
             )}
-            <AddVariantForm productId={product.id} onAdded={() => router.refresh()} />
+            <AddVariantForm
+              productId={product.id}
+              brand={product.brand}
+              categoryName={categories.find((c) => c.id === product.categoryId)?.name ?? ""}
+              usualPrice={product.variants[0]?.priceGhs}
+              onAdded={() => router.refresh()}
+            />
           </Card>
 
           <Card>

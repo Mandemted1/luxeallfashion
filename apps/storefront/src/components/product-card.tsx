@@ -1,5 +1,6 @@
 "use client";
 
+import { photosFor } from "@/lib/photos";
 import Link from "next/link";
 import { ProductImage } from "@/components/product-image";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,7 +44,7 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
       slug: product.slug,
       name: product.name,
       priceGhs: product.priceGhs,
-      imageSrc: product.images[0],
+      imageSrc: photosFor(product, colorName)[0],
       size,
       colorName,
     }, stockFor(product.variantStock, size, colorName));
