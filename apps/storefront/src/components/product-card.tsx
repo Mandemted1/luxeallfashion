@@ -1,8 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { ProductImage } from "@/components/product-image";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { QuickAddSheet } from "@/components/quick-add-sheet";
 import { useCart } from "@/lib/cart-context";
 import type { StorefrontProduct } from "@/lib/catalog";
 import { formatGhs } from "@/lib/currency";
@@ -15,12 +16,12 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
   const [justAdded, setJustAdded] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Skips sold-out sizes rather than defaulting to product.sizes[0] blind —
-  // that used to let quick-add silently add an unavailable size, which
-  // would only ever surface as a rejection at the very end of checkout.
-  const defaultSize = product.sizes.find((size) => (product.sizeStock[size] ?? 0) > 0);
-  const defaultColor = product.colors?.[0]?.name;
-  const soldOut = !defaultSize;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const closePicker = useCallback(() => setPickerOpen(false), []);
+
+  const soldOut = !Object.values(product.variantStock).some((quantity) => quantity > 0);
+  // Only a product with one size and at most one colour has nothing to ask.
+  const needsChoice = product.sizes.length > 1 || product.colors.length > 1;
 
   useEffect(() => {
     return () => {
@@ -31,23 +32,26 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
   // Quantity adjustments happen on the Bag page, not here — this button
   // only ever adds one unit at a time. The "+" briefly crossfades to a
   // checkmark for feedback, inside a box that never changes size, so
-  // tapping it never reflows the product name next to it (it used to,
-  // back when this control animated its own width to make room for an
-  // inline +/- stepper).
-  function handleQuickAdd() {
-    if (!defaultSize) return;
+  // tapping it never reflows the product name next to it.
+  function addToBag(size: string, colorName?: string) {
     addItem({
-      id: `${product.slug}-${defaultSize}-${defaultColor ?? "none"}`,
+      id: `${product.slug}-${size}-${colorName ?? "none"}`,
       slug: product.slug,
       name: product.name,
       priceGhs: product.priceGhs,
       imageSrc: product.images[0],
-      size: defaultSize,
-      colorName: defaultColor,
+      size,
+      colorName,
     });
+    closePicker();
     setJustAdded(true);
     if (confirmTimer.current) clearTimeout(confirmTimer.current);
     confirmTimer.current = setTimeout(() => setJustAdded(false), CONFIRM_DURATION_MS);
+  }
+
+  function handleQuickAdd() {
+    if (needsChoice) setPickerOpen(true);
+    else addToBag(product.sizes[0], product.colors[0]?.name);
   }
 
   return (
@@ -57,12 +61,11 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
         aria-label={product.name}
         className="group relative block aspect-[4/5] overflow-hidden bg-stone-200"
       >
-        <Image
+        <ProductImage
           src={product.images[0]}
           alt={product.name}
-          fill
-          className="object-contain p-4 transition-transform duration-500 ease-out group-hover:scale-105 sm:p-6"
-          sizes="(min-width: 1024px) 25vw, 33vw"
+          className="object-contain p-2 transition-transform duration-500 ease-out group-hover:scale-105 sm:p-4"
+          sizes="(min-width: 1024px) 25vw, 50vw"
         />
       </Link>
 
@@ -118,6 +121,10 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
           </div>
         )}
       </div>
+
+      {pickerOpen && (
+        <QuickAddSheet product={product} onAdd={addToBag} onClose={closePicker} />
+      )}
     </div>
   );
 }

@@ -17,11 +17,6 @@ export async function registerCustomer(
     return { error: "An account with this email already exists." };
   }
 
-  const existingByPhone = await prisma.customer.findUnique({ where: { phone } });
-  if (existingByPhone && existingByPhone.email !== email) {
-    return { error: "An account with this phone number already exists." };
-  }
-
   // Creates the CustomerAuthUser + CustomerAuthAccount, and — since email
   // verification is required — sends the verification email rather than
   // signing them in immediately. Can't share a Prisma transaction with the

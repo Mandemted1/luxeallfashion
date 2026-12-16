@@ -7,6 +7,7 @@ import { ORDERS_EMAIL_FROM, resend } from "@/lib/resend";
 interface OrderForEmail {
   orderNumber: number;
   totalGhs: number;
+  contactName: string | null;
   customer: { name: string; email: string };
   items: { quantity: number; priceGhs: number; product: { name: string } }[];
 }
@@ -31,7 +32,7 @@ export async function sendOrderStatusEmail(
     getEmailBrand(),
   ]);
   const copy = override ?? DEFAULT_ORDER_EMAIL_COPY[status];
-  const vars = { orderNumber: order.orderNumber, customerName: order.customer.name };
+  const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer.name };
 
   try {
     await resend.emails.send({

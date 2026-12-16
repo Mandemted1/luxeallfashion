@@ -16,7 +16,8 @@ export async function getBagStock(items: CartItem[]): Promise<Record<string, num
         where: {
           size: item.size,
           colorName: item.colorName ?? "Default",
-          product: { slug: item.slug },
+          // Deactivated and deleted products count as sold out.
+          product: { slug: item.slug, isActive: true },
         },
         select: { quantity: true },
       });

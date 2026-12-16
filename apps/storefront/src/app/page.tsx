@@ -6,6 +6,7 @@ import { HeroVideo } from "@/components/hero-video";
 import { Reveal } from "@/components/reveal";
 import { SiteHeader } from "@/components/site-header";
 import { getHeroContent, getHomepageTiles } from "@/lib/homepage-content";
+import { resizedSrc } from "@/lib/image-url";
 
 // Hero content and tiles come straight from the database — without this,
 // Next.js would bake them in at build/first-render time and admin edits
@@ -22,7 +23,10 @@ export default async function Home() {
     <>
       <SiteHeader transparentOverHero />
       {hero.heroMode === "VIDEO" ? (
-        <HeroVideo videoSrc={hero.heroVideoUrl}>
+        <HeroVideo
+          videoSrc={hero.heroVideoUrl}
+          posterSrc={ogLuxemenTile.heroImageUrl ? resizedSrc(ogLuxemenTile.heroImageUrl, 800) : undefined}
+        >
           <div className="absolute inset-x-0 bottom-[10%] flex justify-center px-4">
             <Link
               href={hero.heroCtaHref}

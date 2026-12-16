@@ -41,7 +41,7 @@ async function resolveCartItems(
       where: {
         size: item.size,
         colorName: item.colorName ?? "Default",
-        product: { slug: item.slug },
+        product: { slug: item.slug, isActive: true },
       },
       include: { product: true },
     });
@@ -50,6 +50,9 @@ async function resolveCartItems(
       return {
         error: `${item.name} (${item.size}${item.colorName ? `, ${item.colorName}` : ""}) is no longer available.`,
       };
+    }
+    if (variant.quantity <= 0) {
+      return { error: `${item.name} is sold out. Remove it from your bag to continue.` };
     }
     if (variant.quantity < item.quantity) {
       return {
@@ -157,24 +160,30 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
   // through the platform — shippingGhs stays 0.
   const totalGhs = subtotalGhs - discountGhs;
 
+  // An existing customer row is left untouched here: knowing someone's email
+  // must not be enough to change their name or phone. What was typed is
+  // saved on the order itself (contactName/contactPhone below).
   let customer;
   try {
     customer = await prisma.customer.upsert({
       where: { email: input.email },
-      update: { name: input.fullName, phone: input.phone },
+      update: {},
       create: { name: input.fullName, email: input.email, phone: input.phone },
     });
   } catch {
-    return {
-      error: "That phone number is already associated with a different account.",
-    };
+    return { error: "Could not start your order. Please try again." };
   }
 
   // If they're checking out as the same logged-in customer this Customer
-  // record belongs to, refresh their default address so next time's
+  // record belongs to, refresh their details and default address so next time's
   // checkout can be prefilled server-side (see checkout/page.tsx).
   const session = await auth.api.getSession({ headers: await headers() });
   if (session && customer.authUserId === session.user.id) {
+    await prisma.customer.update({
+      where: { id: customer.id },
+      data: { name: input.fullName, phone: input.phone },
+    });
+
     const existingDefault = await prisma.customerAddress.findFirst({
       where: { customerId: customer.id, isDefault: true },
     });
@@ -205,6 +214,8 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
       customerId: customer.id,
       deliveryRegionId: region.id,
       deliveryAddress: input.address,
+      contactName: input.fullName,
+      contactPhone: input.phone,
       subtotalGhs,
       shippingGhs: 0,
       discountCodeId,

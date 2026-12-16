@@ -1,4 +1,5 @@
 import { prisma, type Brand as PrismaBrand } from "@luxe/database";
+import { variantKey, type VariantStock } from "@/lib/variant-stock";
 
 export const FALLBACK_IMAGE_SRC = "/mock/products/tropical-print-camp-shirt.jpg";
 
@@ -16,9 +17,8 @@ export interface StorefrontProduct {
   images: string[];
   colors: StorefrontProductColor[];
   sizes: string[];
-  // Total quantity across every color for that size — the size selector
-  // doesn't filter by color, so this is the granularity it actually needs.
-  sizeStock: Record<string, number>;
+  // Quantity per colour and size — read it with stockFor().
+  variantStock: VariantStock;
   description: string;
   categoryId: string;
   categoryName: string;
@@ -45,13 +45,13 @@ function mapProduct(product: {
 }): StorefrontProduct {
   const colorsMap = new Map<string, StorefrontProductColor>();
   const sizesSet = new Set<string>();
-  const sizeStock: Record<string, number> = {};
+  const variantStock: VariantStock = {};
   const prices: number[] = [];
 
   for (const variant of product.variants) {
     sizesSet.add(variant.size);
     prices.push(variant.priceGhs);
-    sizeStock[variant.size] = (sizeStock[variant.size] ?? 0) + variant.quantity;
+    variantStock[variantKey(variant.size, variant.colorName)] = variant.quantity;
     if (variant.colorName !== "Default" && !colorsMap.has(variant.colorName)) {
       colorsMap.set(variant.colorName, { name: variant.colorName, hex: variant.colorHex });
     }
@@ -66,7 +66,7 @@ function mapProduct(product: {
     images: product.images.length > 0 ? product.images : [FALLBACK_IMAGE_SRC],
     colors: Array.from(colorsMap.values()),
     sizes: Array.from(sizesSet),
-    sizeStock,
+    variantStock,
     description: product.description,
     categoryId: product.categoryId,
     categoryName: product.category.name,
@@ -119,16 +119,41 @@ export async function getNewInProducts(): Promise<StorefrontProduct[]> {
   return products.map(mapProduct);
 }
 
+// Words that mean "this store" rather than text to look for.
+const AUDIENCE_WORDS: Record<string, PrismaBrand> = {
+  men: "OG_LUXEMEN",
+  mens: "OG_LUXEMEN",
+  women: "CHICSTYLE",
+  womens: "CHICSTYLE",
+  ladies: "CHICSTYLE",
+  kids: "KIDDIES_SPACE_GH",
+  kid: "KIDDIES_SPACE_GH",
+  children: "KIDDIES_SPACE_GH",
+};
+
+// Every word has to match something: name, description, brand, category,
+// colour or audience. So "black shirts men" works in any order.
 export async function searchProducts(query: string): Promise<StorefrontProduct[]> {
-  const products = await prisma.product.findMany({
-    where: {
-      isActive: true,
+  const words = query.toLowerCase().replace(/['’]/g, "").split(/\s+/).filter(Boolean).slice(0, 8);
+  if (words.length === 0) return [];
+  const conditions = words.map((word) => {
+    if (word in AUDIENCE_WORDS) return { brand: AUDIENCE_WORDS[word] };
+    // "shirts" should find "shirt", "dresses" find "dress".
+    const stem = word.replace(/(?<=ss|sh|ch)es$|(?<=[^s])s$/, "");
+    const like = { contains: stem, mode: "insensitive" as const };
+    return {
       OR: [
-        { name: { contains: query, mode: "insensitive" } },
-        { description: { contains: query, mode: "insensitive" } },
-        { brandName: { contains: query, mode: "insensitive" } },
+        { name: like },
+        { description: like },
+        { brandName: like },
+        { category: { name: like } },
+        { category: { parent: { name: like } } },
+        { variants: { some: { colorName: like } } },
       ],
-    },
+    };
+  });
+  const products = await prisma.product.findMany({
+    where: { isActive: true, AND: conditions },
     include: productInclude,
     orderBy: { createdAt: "desc" },
   });

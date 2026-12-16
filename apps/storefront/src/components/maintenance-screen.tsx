@@ -12,7 +12,7 @@ export function MaintenanceScreen() {
           We’re adding new arrivals, refining product details, and checking color swatches across
           OG Luxemen, Chicstyle, and Kiddies Space GH. Ordering is temporarily paused while we
           finish up and will reopen on{" "}
-          <span className="font-semibold text-black">Tuesday, December 20</span>.
+          <span className="font-semibold text-black">Tuesday, December 22</span>.
         </p>
       </div>
     </main>

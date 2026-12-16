@@ -96,8 +96,8 @@ export function mapAdminOrder(order: PrismaOrderWithRelations): AdminOrder {
   return {
     id: order.id,
     orderNumber: order.orderNumber,
-    customerName: order.customer.name,
-    customerPhone: order.customer.phone,
+    customerName: order.contactName ?? order.customer.name,
+    customerPhone: order.contactPhone ?? order.customer.phone,
     customerEmail: order.customer.email,
     deliveryRegion: order.deliveryRegion.name,
     deliveryAddress: order.deliveryAddress,

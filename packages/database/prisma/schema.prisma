@@ -478,7 +478,9 @@ model Customer {
   // Kept in sync with CustomerAuthUser.email by application code whenever
   // it changes — Prisma can't enforce that across two separate tables.
   email          String  @unique
-  phone          String  @unique
+  // Not unique on purpose: guests are identified by email, and one phone is
+  // often shared by a household or reused with a different email.
+  phone          String
   marketingOptIn Boolean @default(false)
   // Generated lazily (the first time a marketing campaign is about to
   // email this customer, if missing) rather than backfilled — avoids a
@@ -539,6 +541,12 @@ model Order {
   deliveryRegionId String
   deliveryRegion   DeliveryRegion @relation(fields: [deliveryRegionId], references: [id])
   deliveryAddress  String // free-text detail within the chosen region
+
+  // Name and phone as typed for this order. A guest checkout never
+  // overwrites the Customer row, so these are what delivery should use.
+  // Null on orders placed before these existed (fall back to the customer).
+  contactName  String?
+  contactPhone String?
 
   status        OrderStatus   @default(PLACED)
   paymentStatus PaymentStatus @default(PENDING)

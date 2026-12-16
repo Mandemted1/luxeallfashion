@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { CatalogToolbar } from "@/components/catalog-toolbar";
 import { ProductGridLoadMore } from "@/components/product-grid-load-more";
 import type { StorefrontCategory, StorefrontProduct } from "@/lib/catalog";
@@ -11,6 +12,7 @@ import {
   getAvailableSizes,
   type SortOption,
 } from "@/lib/catalog-filters";
+import { loadSnapshot, markHydrated, saveSnapshot } from "@/lib/catalog-memory";
 
 interface CatalogProductsProps {
   products: StorefrontProduct[];
@@ -23,18 +25,40 @@ export function CatalogProducts({
   categories = [],
   initialCategoryId,
 }: CatalogProductsProps) {
-  const [selectedSizes, setSelectedSizes] = useState<Set<string>>(new Set());
-  const [selectedColors, setSelectedColors] = useState<Set<string>>(
-    new Set(),
+  const key = `${usePathname()}?${useSearchParams()}`;
+  const [saved] = useState(() => loadSnapshot(key));
+  const [selectedSizes, setSelectedSizes] = useState(() => new Set(saved?.sizes));
+  const [selectedColors, setSelectedColors] = useState(() => new Set(saved?.colors));
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState(
+    () => new Set(saved?.categoryIds ?? (initialCategoryId ? [initialCategoryId] : [])),
   );
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Set<string>>(
-    () => (initialCategoryId ? new Set([initialCategoryId]) : new Set()),
-  );
-  const [selectedBrandNames, setSelectedBrandNames] = useState<Set<string>>(
-    new Set(),
-  );
-  const [sort, setSort] = useState<SortOption>("newest");
-  const [newInOnly, setNewInOnly] = useState(false);
+  const [selectedBrandNames, setSelectedBrandNames] = useState(() => new Set(saved?.brandNames));
+  const [sort, setSort] = useState<SortOption>(saved?.sort ?? "newest");
+  const [newInOnly, setNewInOnly] = useState(saved?.newInOnly ?? false);
+  const [extraRows, setExtraRows] = useState(saved?.extraRows ?? 0);
+
+  useEffect(() => {
+    markHydrated();
+    if (!saved) return;
+    const frame = requestAnimationFrame(() => window.scrollTo(0, saved.scrollY));
+    return () => cancelAnimationFrame(frame);
+  }, [saved]);
+
+  // Called on any click in the listing, so the position is current when a
+  // product is opened.
+  function remember() {
+    saveSnapshot({
+      key,
+      sizes: [...selectedSizes],
+      colors: [...selectedColors],
+      categoryIds: [...selectedCategoryIds],
+      brandNames: [...selectedBrandNames],
+      sort,
+      newInOnly,
+      extraRows,
+      scrollY: window.scrollY,
+    });
+  }
 
   const availableSizes = useMemo(
     () => getAvailableSizes(products),
@@ -116,7 +140,7 @@ export function CatalogProducts({
   }
 
   return (
-    <>
+    <div onClickCapture={remember}>
       <CatalogToolbar
         sizes={availableSizes}
         colors={availableColors}
@@ -145,8 +169,12 @@ export function CatalogProducts({
             : "No products match the selected filters."}
         </p>
       ) : (
-        <ProductGridLoadMore products={filteredSorted} initialRows={2} />
+        <ProductGridLoadMore
+          products={filteredSorted}
+          extraRows={extraRows}
+          onLoadMore={() => setExtraRows((n) => n + 4)}
+        />
       )}
-    </>
+    </div>
   );
 }

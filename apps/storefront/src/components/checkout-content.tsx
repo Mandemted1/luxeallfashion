@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import { ProductImage } from "@/components/product-image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -315,10 +315,9 @@ export function CheckoutContent({
               {items.map((item) => (
                 <li key={item.id} className="flex gap-3 py-3 first:pt-0">
                   <div className="relative h-16 w-14 shrink-0 overflow-hidden bg-stone-200">
-                    <Image
+                    <ProductImage
                       src={item.imageSrc}
                       alt={item.name}
-                      fill
                       className="object-contain p-1"
                       sizes="60px"
                     />

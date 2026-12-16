@@ -79,7 +79,7 @@ export async function markOrderPaid(orderId: string): Promise<void> {
 
   try {
     const copy = await getPlacedEmailCopy();
-    const vars = { orderNumber: order.orderNumber, customerName: order.customer.name };
+    const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer.name };
     await resend.emails.send({
       from: ORDERS_EMAIL_FROM,
       to: order.customer.email,
@@ -111,7 +111,7 @@ export async function markOrderPaid(orderId: string): Promise<void> {
         : `New order: LUX-${order.orderNumber}`,
       html: renderOrderEmailHtml({
         heading: `New order — LUX-${order.orderNumber}`,
-        introHtml: `<p>New order from <strong>${escapeHtml(order.customer.name)}</strong> (${escapeHtml(order.customer.email)}).</p>${issueHtml}`,
+        introHtml: `<p>New order from <strong>${escapeHtml(order.contactName ?? order.customer.name)}</strong> (${escapeHtml(order.contactPhone ?? order.customer.phone)}, ${escapeHtml(order.customer.email)}).</p>${issueHtml}`,
         items,
         totalGhs: order.totalGhs,
         brand,

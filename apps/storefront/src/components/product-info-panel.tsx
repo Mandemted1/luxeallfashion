@@ -6,6 +6,7 @@ import { useCart } from "@/lib/cart-context";
 import type { StorefrontProduct } from "@/lib/catalog";
 import { CONTACT_WHATSAPP_LOCAL } from "@/lib/contact-info";
 import { formatGhs } from "@/lib/currency";
+import { stockFor } from "@/lib/variant-stock";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 
 interface ProductInfoPanelProps {
@@ -19,7 +20,15 @@ export function ProductInfoPanel({
   description,
   sizeOptions,
 }: ProductInfoPanelProps) {
-  const [selectedColor, setSelectedColor] = useState(product.colors?.[0]?.name);
+  // Starts on a colour that can actually be bought.
+  const [selectedColor, setSelectedColor] = useState(
+    () =>
+      (
+        product.colors.find((color) =>
+          product.sizes.some((size) => stockFor(product.variantStock, size, color.name) > 0),
+        ) ?? product.colors[0]
+      )?.name,
+  );
   const [selectedSize, setSelectedSize] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sizeError, setSizeError] = useState(false);
@@ -37,7 +46,7 @@ export function ProductInfoPanel({
       setSizeError(true);
       return;
     }
-    if ((product.sizeStock[selectedSize] ?? 0) <= 0) return;
+    if (stockFor(product.variantStock, selectedSize, selectedColor) <= 0) return;
     setSizeError(false);
     addItem({
       id: `${product.slug}-${selectedSize}-${selectedColor ?? "none"}`,
@@ -78,7 +87,12 @@ export function ProductInfoPanel({
                   title={color.name}
                   aria-label={color.name}
                   aria-pressed={selectedColor === color.name}
-                  onClick={() => setSelectedColor(color.name)}
+                  onClick={() => {
+                    setSelectedColor(color.name);
+                    if (selectedSize && stockFor(product.variantStock, selectedSize, color.name) <= 0) {
+                      setSelectedSize("");
+                    }
+                  }}
                   className={`h-7 w-7 rounded-full border transition-shadow ${
                     selectedColor === color.name
                       ? "border-black ring-2 ring-black ring-offset-2"
@@ -138,7 +152,7 @@ export function ProductInfoPanel({
         >
           <option value="">Select Size</option>
           {sizeOptions.map((size) => {
-            const outOfStock = (product.sizeStock[size] ?? 0) <= 0;
+            const outOfStock = stockFor(product.variantStock, size, selectedColor) <= 0;
             return (
               <option key={size} value={size} disabled={outOfStock}>
                 {size}
