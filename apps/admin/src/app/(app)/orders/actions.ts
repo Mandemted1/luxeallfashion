@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { prisma } from "@luxe/database";
 import { sendOrderStatusEmail } from "@/lib/order-emails";
+import {
+  OutOfStockError,
+  returnStockForCancelledOrder,
+  takeStockForRestoredOrder,
+} from "@/lib/order-stock";
 import { mapAdminOrder, ORDERS_PAGE_SIZE, type AdminOrder } from "@/lib/orders";
 import {
   allowedNextStatuses,
@@ -67,10 +72,23 @@ export async function updateOrderStatus(
     return { error: `Can't change from ${currentStatus} to ${status}.` };
   }
 
+  const cancelling = prismaStatus === "CANCELLED";
+  if (!cancelling && order.paymentStatus !== "PAID") {
+    return { error: "This order hasn't been paid for, so it can only be cancelled." };
+  }
+
   const event = await prisma.$transaction(async (tx) => {
-    await tx.order.update({ where: { id: orderId }, data: { status: prismaStatus } });
+    // Matches nothing if someone else changed the order since it was read, so
+    // stock can't be returned twice by two people cancelling at once.
+    const claim = await tx.order.updateMany({
+      where: { id: orderId, status: order.status, ...(cancelling ? {} : { paymentStatus: "PAID" }) },
+      data: { status: prismaStatus },
+    });
+    if (claim.count === 0) return null;
+    if (cancelling) await returnStockForCancelledOrder(tx, orderId);
     return tx.orderStatusEvent.create({ data: { orderId, status: prismaStatus } });
   });
+  if (!event) return { error: "This order just changed. Refresh and try again." };
 
   // The DB write happens immediately — undoing within the window reverts
   // it, same as any other change, rather than this being "pending". Only
@@ -120,16 +138,27 @@ export async function undoOrderStatus(
   });
   const previousStatus = priorEvent ? priorEvent.status : toPrismaOrderStatus("Placed");
 
-  await prisma.$transaction([
-    prisma.order.update({
-      where: { id: orderId },
-      data: { status: previousStatus },
-    }),
-    // Deleting it (rather than adding another event) is also the signal
-    // the delayed email send in updateOrderStatus checks for — no event,
-    // no email.
-    prisma.orderStatusEvent.delete({ where: { id: eventId } }),
-  ]);
+  try {
+    await prisma.$transaction(async (tx) => {
+      const claim = await tx.order.updateMany({
+        where: { id: orderId, status: latestEvent.status },
+        data: { status: previousStatus },
+      });
+      if (claim.count === 0) throw new Error("Order changed during undo");
+      // Deleting it (rather than adding another event) is also the signal
+      // the delayed email send in updateOrderStatus checks for — no event,
+      // no email.
+      await tx.orderStatusEvent.delete({ where: { id: eventId } });
+      if (latestEvent.status === "CANCELLED") await takeStockForRestoredOrder(tx, orderId);
+    });
+  } catch (error) {
+    return {
+      error:
+        error instanceof OutOfStockError
+          ? "Can't undo: that stock has just been sold."
+          : "This change can no longer be undone.",
+    };
+  }
 
   revalidatePath("/orders");
   return {};

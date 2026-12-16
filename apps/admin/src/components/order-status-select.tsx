@@ -96,10 +96,13 @@ interface UndoState {
 export function OrderStatusSelect({
   orderId,
   status,
+  paid,
   onConfirm,
 }: {
   orderId: string;
   status: OrderStatus;
+  // Unpaid orders can only be cancelled.
+  paid: boolean;
   onConfirm: (next: OrderStatus) => Promise<{ error?: string; eventId?: string }>;
 }) {
   const router = useRouter();
@@ -111,8 +114,8 @@ export function OrderStatusSelect({
   const [undoError, setUndoError] = useState("");
 
   const next = allowedNextStatuses(status);
-  const reachable = new Set(next);
-  const canCancel = reachable.has("Cancelled");
+  const canCancel = next.includes("Cancelled");
+  const reachable = new Set(paid ? next : next.filter((stage) => stage === "Cancelled"));
 
   useEffect(() => {
     if (!undo) return;
@@ -183,6 +186,7 @@ export function OrderStatusSelect({
               }}
             />
             <p className="text-xs font-medium tracking-[0.06em] uppercase">{status}</p>
+            {!paid && <p className="text-[10px] text-amber-700">Not paid, don&apos;t send</p>}
             {canCancel && (
               <button
                 type="button"
@@ -222,6 +226,7 @@ export function OrderStatusSelect({
               {pending && orderStatusChangeSendsEmail(pending)
                 ? "The customer will get an email letting them know — you'll have a few seconds to undo first."
                 : "The customer won't be notified about this change."}
+              {pending === "Cancelled" && paid && " Its items go back into stock."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && <p className="text-sm text-red-600">{error}</p>}

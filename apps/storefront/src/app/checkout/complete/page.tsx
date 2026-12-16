@@ -89,7 +89,15 @@ export default async function CheckoutCompletePage(
       <SiteHeader />
       <div className="px-4 pt-28 pb-20 sm:px-6 sm:pt-32 lg:px-10">
         <div className="mx-auto flex max-w-lg flex-col items-center text-center">
-          {paid ? (
+          {paid && order.status === "CANCELLED" ? (
+            <>
+              <h1 className="text-3xl font-semibold">Payment Received</h1>
+              <p className="mt-2 text-sm text-black/60">
+                Order #LUX-{order.orderNumber} had been cancelled. We&apos;ll contact you about
+                your payment.
+              </p>
+            </>
+          ) : paid ? (
             <>
               <ClearCartOnMount />
               <h1 className="text-3xl font-semibold">Order Confirmed</h1>

@@ -76,7 +76,11 @@ export default async function OrderDetailPage(
             {brands.map(brandLabel).join(" + ")} · {order.placedAt.toLocaleString("en-GB")}
           </p>
         </div>
-        <OrderStatusControl orderId={order.id} initialStatus={order.status} />
+        <OrderStatusControl
+          orderId={order.id}
+          status={order.status}
+          paid={order.paymentStatus === "PAID"}
+        />
       </div>
 
       {order.fulfillmentIssue && (

@@ -48,7 +48,18 @@ export async function markOrderPaid(orderId: string, amountPaid: number): Promis
       where: { id: order.id, paymentStatus: { in: ["PENDING", "FAILED"] } },
       data: { paymentStatus: "PAID" },
     });
-    if (claim.count === 0) return false;
+    if (claim.count === 0) return "already-paid";
+
+    // Read after the claim, so a cancellation made at the same moment is seen.
+    const { status } = await tx.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { status: true },
+    });
+    if (status === "CANCELLED") {
+      issues.push("Paid after this order was cancelled. No stock was taken: contact the customer.");
+      await tx.order.update({ where: { id: order.id }, data: { fulfillmentIssue: issues[0] } });
+      return "cancelled";
+    }
 
     for (const item of order.items) {
       const result = await tx.productVariant.updateMany({
@@ -81,9 +92,9 @@ export async function markOrderPaid(orderId: string, amountPaid: number): Promis
         data: { fulfillmentIssue: issues.join(" ") },
       });
     }
-    return true;
+    return "paid";
   });
-  if (!claimed) return true;
+  if (claimed === "already-paid") return true;
 
   const items = order.items.map((item) => ({
     name: item.product.name,
@@ -93,7 +104,8 @@ export async function markOrderPaid(orderId: string, amountPaid: number): Promis
 
   const brand = await getEmailBrand();
 
-  try {
+  // A cancelled order only alerts the shop: "order confirmed" would be untrue.
+  if (claimed === "paid") try {
     const copy = await getPlacedEmailCopy();
     const vars = { orderNumber: order.orderNumber, customerName: order.contactName ?? order.customer.name };
     await resend.emails.send({

@@ -58,6 +58,19 @@ export function OrdersContent({
   const [paymentFilter, setPaymentFilter] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
 
+  // A refresh (after a status change or undo) sends new rows; without this the
+  // table would keep showing what it first loaded.
+  const [seenOrders, setSeenOrders] = useState(initialOrders);
+  if (seenOrders !== initialOrders) {
+    setSeenOrders(initialOrders);
+    const fresh = new Map(initialOrders.map((order) => [order.id, order]));
+    const known = new Set(orders.map((order) => order.id));
+    setOrders([
+      ...initialOrders.filter((order) => !known.has(order.id)),
+      ...orders.map((order) => fresh.get(order.id) ?? order),
+    ]);
+  }
+
   async function handleLoadMore() {
     const last = orders[orders.length - 1];
     if (!last) return;
@@ -229,6 +242,7 @@ export function OrdersContent({
                       <OrderStatusSelect
                         orderId={order.id}
                         status={order.status}
+                        paid={order.paymentStatus === "PAID"}
                         onConfirm={(next) => handleStatusChange(order.id, next)}
                       />
                     </TableCell>
