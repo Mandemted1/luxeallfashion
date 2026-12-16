@@ -4,10 +4,13 @@ import { getEmailBrand } from "@/lib/email-brand";
 import { applyOrderEmailTokens, DEFAULT_ORDER_EMAIL_COPY } from "@/lib/order-email-templates";
 import { ORDERS_EMAIL_FROM, resend } from "@/lib/resend";
 
+const STOREFRONT_URL = process.env.STOREFRONT_URL ?? "https://luxeallfashion.com";
+
 interface OrderForEmail {
   orderNumber: number;
   totalGhs: number;
   contactName: string | null;
+  confirmationToken: string | null;
   customer: { name: string; email: string };
   items: { quantity: number; priceGhs: number; product: { name: string } }[];
 }
@@ -48,6 +51,9 @@ export async function sendOrderStatusEmail(
           lineTotalGhs: item.priceGhs * item.quantity,
         })),
         totalGhs: order.totalGhs,
+        cta: order.confirmationToken
+          ? { text: "Track your order", href: `${STOREFRONT_URL}/track/order?token=${order.confirmationToken}` }
+          : undefined,
         brand,
       }),
     });

@@ -17,6 +17,7 @@ import {
   loadGuestCheckoutDetails,
   saveGuestCheckoutDetails,
 } from "@/lib/guest-checkout-details";
+import { isValidPhone } from "@/lib/phone";
 import { resumePaystackCheckout } from "@/lib/paystack-inline";
 
 const labelClass =
@@ -130,6 +131,7 @@ export function CheckoutContent({
     if (!fullName.trim()) nextErrors.fullName = "Full name is required.";
     if (!email.trim()) nextErrors.email = "Email is required.";
     if (!phone.trim()) nextErrors.phone = "Phone number is required.";
+    else if (!isValidPhone(phone)) nextErrors.phone = "Enter a valid number, e.g. 024 123 4567.";
     if (!deliveryRegionId) nextErrors.region = "Please select a delivery region.";
     if (!address.trim()) nextErrors.address = "Delivery address is required.";
 
@@ -200,7 +202,7 @@ export function CheckoutContent({
 
   return (
     <div>
-      <BackButton label="Back to Bag" />
+      <BackButton label="Back" />
       <h1 className="text-4xl font-semibold sm:text-5xl">Checkout</h1>
 
       <form
@@ -217,6 +219,7 @@ export function CheckoutContent({
                 </label>
                 <input
                   id="checkout-full-name"
+                  autoComplete="name"
                   type="text"
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
@@ -233,6 +236,7 @@ export function CheckoutContent({
                 </label>
                 <input
                   id="checkout-email"
+                  autoComplete="email"
                   type="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
@@ -247,6 +251,8 @@ export function CheckoutContent({
                 </label>
                 <input
                   id="checkout-phone"
+                  autoComplete="tel"
+                  inputMode="tel"
                   type="tel"
                   value={phone}
                   onChange={(event) => setPhone(event.target.value)}
@@ -271,6 +277,7 @@ export function CheckoutContent({
                 <div className="relative">
                   <select
                     id="checkout-region"
+                    autoComplete="address-level1"
                     value={deliveryRegionId}
                     onChange={(event) => setDeliveryRegionId(event.target.value)}
                     className={`${inputClass} appearance-none`}
@@ -293,6 +300,7 @@ export function CheckoutContent({
                 </label>
                 <input
                   id="checkout-address"
+                  autoComplete="street-address"
                   type="text"
                   value={address}
                   onChange={(event) => setAddress(event.target.value)}
@@ -433,6 +441,9 @@ export function CheckoutContent({
             >
               {submitting ? "Opening payment..." : `Pay ${formatGhs(totalGhs)}`}
             </button>
+            <p className="mt-3 text-center text-xs text-black/50">
+              Secure payment by Paystack. Delivery in 24–48 hours, exchanges within 24 hours of delivery.
+            </p>
           </div>
         </div>
       </form>

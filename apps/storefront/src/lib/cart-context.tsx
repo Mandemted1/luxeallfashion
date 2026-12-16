@@ -81,15 +81,33 @@ function getServerSnapshot() {
   return EMPTY_ITEMS;
 }
 
-function addItem(item: Omit<CartItem, "quantity">, quantity = 1) {
+// Whether the bag panel is showing. Adding an item opens it.
+let bagOpen = false;
+
+function setBagOpen(open: boolean) {
+  if (bagOpen === open) return;
+  bagOpen = open;
+  listeners.forEach((listener) => listener());
+}
+
+export const openBag = () => setBagOpen(true);
+export const closeBag = () => setBagOpen(false);
+
+export function useBagOpen() {
+  return useSyncExternalStore(subscribe, () => bagOpen, () => false);
+}
+
+// `max` is the stock available, so repeat taps can't exceed it.
+function addItem(item: Omit<CartItem, "quantity">, max = Infinity) {
+  bagOpen = true;
   setCartItems((current) => {
     const existing = current.find((i) => i.id === item.id);
     if (existing) {
       return current.map((i) =>
-        i.id === item.id ? { ...i, quantity: i.quantity + quantity } : i,
+        i.id === item.id ? { ...i, quantity: Math.min(i.quantity + 1, max) } : i,
       );
     }
-    return [...current, { ...item, quantity }];
+    return [...current, { ...item, quantity: 1 }];
   });
 }
 

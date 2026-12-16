@@ -48,7 +48,7 @@ export const auth = betterAuth({
         to: user.email,
         subject: "Reset your password — Luxe All Fashion",
         html: `
-          <p>Hi ${user.name},</p>
+          <p>Hi there,</p>
           <p>Click below to set a new password for your Luxe All Fashion account.</p>
           <p><a href="${url}">Reset my password</a></p>
           <p>If you didn't request this, you can ignore this email — your password won't change.</p>
@@ -68,7 +68,7 @@ export const auth = betterAuth({
         to: user.email,
         subject: "Verify your email — Luxe All Fashion",
         html: `
-          <p>Hi ${user.name},</p>
+          <p>Hi there,</p>
           <p>Click below to verify your email and finish setting up your Luxe All Fashion account.</p>
           <p><a href="${url}">Verify my email</a></p>
           <p>If you didn't try to create an account, you can ignore this email.</p>

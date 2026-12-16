@@ -104,6 +104,12 @@ export function QuickAddSheet({
           ))}
         </div>
 
+        {size && stockFor(product.variantStock, size, color) <= 2 && (
+          <p className="mt-3 text-xs font-medium text-red-600">
+            Only {stockFor(product.variantStock, size, color)} left
+          </p>
+        )}
+
         <button
           type="button"
           disabled={!size}

@@ -1,4 +1,5 @@
 import { prisma, type Brand as PrismaBrand } from "@luxe/database";
+import { compareSizes } from "@/lib/sizes";
 import { variantKey, type VariantStock } from "@/lib/variant-stock";
 
 export const FALLBACK_IMAGE_SRC = "/mock/products/tropical-print-camp-shirt.jpg";
@@ -65,7 +66,7 @@ function mapProduct(product: {
     priceGhs: prices.length > 0 ? Math.min(...prices) : 0,
     images: product.images.length > 0 ? product.images : [FALLBACK_IMAGE_SRC],
     colors: Array.from(colorsMap.values()),
-    sizes: Array.from(sizesSet),
+    sizes: Array.from(sizesSet).sort(compareSizes),
     variantStock,
     description: product.description,
     categoryId: product.categoryId,
@@ -81,9 +82,13 @@ const productInclude = {
   },
 } as const;
 
+// Fully sold-out products are left out of listings and come back on restock.
+// Their own page still opens, so shared and saved links keep working.
+const inStock = { variants: { some: { quantity: { gt: 0 } } } } as const;
+
 export async function getProductsByBrand(brand: PrismaBrand): Promise<StorefrontProduct[]> {
   const products = await prisma.product.findMany({
-    where: { brand, isActive: true },
+    where: { brand, isActive: true, ...inStock },
     include: productInclude,
     orderBy: { createdAt: "desc" },
   });
@@ -112,7 +117,7 @@ export async function getProductBySlug(slug: string): Promise<StorefrontProduct 
 
 export async function getNewInProducts(): Promise<StorefrontProduct[]> {
   const products = await prisma.product.findMany({
-    where: { isActive: true, isNewIn: true },
+    where: { isActive: true, isNewIn: true, ...inStock },
     include: productInclude,
     orderBy: { createdAt: "desc" },
   });
@@ -153,7 +158,7 @@ export async function searchProducts(query: string): Promise<StorefrontProduct[]
     };
   });
   const products = await prisma.product.findMany({
-    where: { isActive: true, AND: conditions },
+    where: { isActive: true, ...inStock, AND: conditions },
     include: productInclude,
     orderBy: { createdAt: "desc" },
   });
@@ -166,7 +171,7 @@ export async function getRelatedProducts(
   limit = 4,
 ): Promise<StorefrontProduct[]> {
   const products = await prisma.product.findMany({
-    where: { categoryId, isActive: true, slug: { not: excludeSlug } },
+    where: { categoryId, isActive: true, ...inStock, slug: { not: excludeSlug } },
     include: productInclude,
     orderBy: { createdAt: "desc" },
     take: limit,

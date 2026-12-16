@@ -3,9 +3,6 @@
 import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/auth-client";
 
-// Order history and saved addresses aren't shown here yet — there's no
-// real checkout/order backend wired up, so this stays honest about what
-// actually exists: who you're signed in as, and a way to sign out.
 export function AccountDashboard({ name, email }: { name: string; email: string }) {
   const router = useRouter();
 

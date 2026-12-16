@@ -7,6 +7,7 @@ import { QuickAddSheet } from "@/components/quick-add-sheet";
 import { useCart } from "@/lib/cart-context";
 import type { StorefrontProduct } from "@/lib/catalog";
 import { formatGhs } from "@/lib/currency";
+import { stockFor } from "@/lib/variant-stock";
 
 const CONFIRM_DURATION_MS = 900;
 
@@ -42,7 +43,7 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
       imageSrc: product.images[0],
       size,
       colorName,
-    });
+    }, stockFor(product.variantStock, size, colorName));
     closePicker();
     setJustAdded(true);
     if (confirmTimer.current) clearTimeout(confirmTimer.current);

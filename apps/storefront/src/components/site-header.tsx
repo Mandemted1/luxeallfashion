@@ -16,13 +16,13 @@ import {
 } from "@/app/mobile-nav-actions";
 import { ChevronRightIcon, CloseIcon, SearchIcon } from "@/components/icons";
 import { signOut, useSession } from "@/lib/auth-client";
-import { useCart } from "@/lib/cart-context";
+import { openBag, useCart } from "@/lib/cart-context";
 import { primaryNav } from "@/lib/nav";
 
-const brandTabs: { key: PrismaBrand; label: string; href: string }[] = [
-  { key: "OG_LUXEMEN", label: "OG Luxemen", href: "/og-luxemen" },
-  { key: "CHICSTYLE", label: "Chicstyle", href: "/chicstyle" },
-  { key: "KIDDIES_SPACE_GH", label: "Kiddies Space GH", href: "/kiddies-space-gh" },
+const brandTabs: { key: PrismaBrand; short: string; label: string; href: string }[] = [
+  { key: "OG_LUXEMEN", short: "Men", label: "OG Luxemen", href: "/og-luxemen" },
+  { key: "CHICSTYLE", short: "Women", label: "Chicstyle", href: "/chicstyle" },
+  { key: "KIDDIES_SPACE_GH", short: "Kids", label: "Kiddies Space GH", href: "/kiddies-space-gh" },
 ];
 
 // SiteHeader isn't in a shared layout — it remounts on every full page
@@ -95,6 +95,10 @@ function LinkPendingDot() {
   );
 }
 
+// -mx/px lets the pressed state bleed past the text without shifting it.
+const menuRowClass =
+  "-mx-2 flex items-center justify-between rounded px-2 py-3.5 text-[15px] transition-colors active:bg-stone-100";
+
 const HEADER_HEIGHT = 64;
 const BANNER_HEIGHT = 44;
 
@@ -124,7 +128,8 @@ export function SiteHeader({
   );
   const { itemCount } = useCart();
   const scrolledPastHero = useIsScrolledPastHero();
-  const scrolled = !transparentOverHero || scrolledPastHero;
+  // An open menu always gets the solid bar, so the hero never shows through.
+  const scrolled = !transparentOverHero || scrolledPastHero || menuOpen;
   const headerTop = topBanner ? BANNER_HEIGHT : 0;
   const overlayTop = HEADER_HEIGHT + headerTop;
   const activeTab = brandTabs.find((tab) => tab.key === activeBrandTab)!;
@@ -208,7 +213,7 @@ export function SiteHeader({
       <div
         className={`flex items-center justify-between gap-4 px-4 py-4 backdrop-blur-[2px] transition-colors duration-300 sm:px-6 lg:px-10 ${
           scrolled
-            ? "border-b border-black/10 bg-white/95"
+            ? `border-b border-black/10 ${menuOpen ? "bg-white" : "bg-white/95"}`
             : "bg-black/25"
         }`}
       >
@@ -216,7 +221,7 @@ export function SiteHeader({
         <div className="flex flex-1 items-center">
           <nav aria-label="Main" className="hidden items-center gap-6 lg:flex">
             {primaryNav.map((item) => (
-              <Link key={item.href} href={item.href} className={iconLinkClass}>
+              <Link key={item.href} href={item.href} className={`${iconLinkClass} whitespace-nowrap`}>
                 {item.label}
               </Link>
             ))}
@@ -247,7 +252,7 @@ export function SiteHeader({
         {/* Center: logo mark */}
         <Link
           href="/"
-          className="flex flex-1 flex-col items-center gap-1 text-center"
+          className="flex shrink-0 flex-col items-center gap-1 text-center"
         >
           <span className="relative h-7 w-7">
             <Image
@@ -273,7 +278,7 @@ export function SiteHeader({
             />
           </span>
           <span
-            className={`hidden text-[9px] font-medium uppercase tracking-[0.15em] transition-colors duration-300 sm:block ${
+            className={`hidden text-[9px] font-medium uppercase tracking-[0.15em] transition-colors duration-300 xl:block ${
               scrolled ? "text-black/70" : "text-white/80"
             }`}
           >
@@ -304,8 +309,12 @@ export function SiteHeader({
           >
             Account
           </Link>
-          <Link
-            href="/bag"
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              openBag();
+            }}
             aria-label={`Bag${itemCount > 0 ? `, ${itemCount} item${itemCount === 1 ? "" : "s"}` : ""}`}
             className={`${iconLinkClass} inline-flex items-center gap-1.5`}
           >
@@ -319,133 +328,143 @@ export function SiteHeader({
                 {itemCount}
               </span>
             )}
-          </Link>
+          </button>
         </div>
       </div>
 
       {/* Mobile full-screen nav */}
       {menuOpen && (
         <div
-          className="fixed inset-x-0 bottom-0 z-20 overflow-y-auto bg-white text-black lg:hidden"
+          className="menu-in fixed inset-x-0 bottom-0 z-20 overflow-y-auto overscroll-contain bg-white text-black lg:hidden"
           style={{ top: overlayTop }}
         >
-          <div className="px-4 sm:px-6">
-            <div className="flex items-center gap-6">
-              {brandTabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setActiveBrandTab(tab.key)}
-                  aria-pressed={activeBrandTab === tab.key}
-                  className={`py-3 text-xs font-medium uppercase tracking-[0.1em] transition-colors ${
-                    activeBrandTab === tab.key
-                      ? "border-b-2 border-black text-black"
-                      : "text-black/40 hover:text-black/70"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <nav aria-label={activeTab.label} className="flex flex-col">
-              <Link
-                href={activeTab.href}
-                className="flex items-center justify-between border-b border-black/10 py-4 text-base font-medium"
+          <div className="relative mx-5 grid grid-cols-3 border-b border-black/[0.07]">
+            {brandTabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveBrandTab(tab.key)}
+                aria-pressed={activeBrandTab === tab.key}
+                className={`py-4 text-xs font-semibold uppercase tracking-[0.18em] transition-colors duration-300 ${
+                  activeBrandTab === tab.key ? "text-black" : "text-black/40"
+                }`}
               >
-                <span className="flex items-center">
-                  Shop all {activeTab.label}
-                  <LinkPendingDot />
-                </span>
-                <ChevronRightIcon className="h-4 w-4 text-black/40" />
-              </Link>
-              {navCategories ? (
-                navCategories[activeBrandTab].map((section, index) => (
-                  <div key={section.heading ?? `standalone-${index}`}>
+                {tab.short}
+              </button>
+            ))}
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-px left-0 h-px w-1/3 bg-black transition-transform duration-300 ease-out motion-reduce:transition-none"
+              style={{ transform: `translateX(${brandTabs.indexOf(activeTab) * 100}%)` }}
+            />
+          </div>
+
+          <nav key={activeBrandTab} aria-label={activeTab.label} className="menu-in px-5">
+            {/* First in the list and styled like every other row. */}
+            <ul className="pt-2">
+              <li className="border-b border-black/[0.07]">
+                <Link href={activeTab.href} aria-label={`All in ${activeTab.label}`} className={menuRowClass}>
+                  <span className="flex items-center">
+                    All In
+                    <LinkPendingDot />
+                  </span>
+                  <ChevronRightIcon className="h-3.5 w-3.5 text-black/30" />
+                </Link>
+              </li>
+            </ul>
+
+            {navCategories ? (
+              // Two groups (Boys/Girls) sit side by side; a single list runs full width.
+              <div className={navCategories[activeBrandTab].length > 1 ? "grid grid-cols-2 gap-x-5" : ""}>
+                {navCategories[activeBrandTab].map((section, index) => (
+                  <div key={section.heading ?? `standalone-${index}`} className={section.heading ? "" : "col-span-2"}>
                     {section.heading && (
-                      <h3 className="pt-4 text-xs font-semibold uppercase tracking-[0.1em] text-black/50">
+                      <h3 className="pt-6 pb-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-black/40">
                         {section.heading}
                       </h3>
                     )}
-                    {section.categories.map((category) => (
-                      <Link
-                        key={category.id}
-                        href={`${activeTab.href}?category=${category.id}`}
-                        className="flex items-center justify-between py-4 text-base"
-                      >
-                        <span className="flex items-center">
-                          {category.name}
-                          <LinkPendingDot />
-                        </span>
-                        <ChevronRightIcon className="h-4 w-4 text-black/40" />
-                      </Link>
-                    ))}
+                    <ul>
+                      {section.categories.map((category) => (
+                        <li key={category.id} className="border-b border-black/[0.07]">
+                          <Link
+                            href={`${activeTab.href}?category=${category.id}`}
+                            className={menuRowClass}
+                          >
+                            <span className="flex items-center">
+                              {category.name}
+                              <LinkPendingDot />
+                            </span>
+                            {!section.heading && <ChevronRightIcon className="h-3.5 w-3.5 text-black/30" />}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                ))
-              ) : (
-                <div className="flex flex-col gap-3 py-4" aria-hidden="true">
-                  {[0, 1, 2].map((i) => (
-                    <div key={i} className="h-4 w-1/3 animate-pulse rounded bg-black/10" />
-                  ))}
-                </div>
-              )}
-            </nav>
-          </div>
-
-          <div className="mt-8 px-4 sm:px-6">
-            {sessionPending ? (
-              // Briefly true on every fresh page load while the real
-              // session loads — defaulting to the signed-out buttons here
-              // would flash "Sign In" at an already-logged-in customer.
-              <div className="flex flex-col gap-3" aria-hidden="true">
-                <div className="h-5 w-1/2 animate-pulse rounded bg-black/10" />
-                <div className="mt-4 h-[52px] animate-pulse rounded bg-black/10" />
-                <div className="mt-3 h-[52px] animate-pulse rounded bg-black/10" />
+                ))}
               </div>
+            ) : (
+              <div className="flex flex-col gap-5 py-6" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="h-4 w-1/3 animate-pulse rounded bg-black/10" />
+                ))}
+              </div>
+            )}
+          </nav>
+
+          <div className="mt-8 bg-stone-50 px-5 pt-6 pb-10">
+            <ul className="flex flex-col gap-4 text-[15px]">
+              <li>
+                <Link href="/new-in" className="flex items-center">
+                  New In
+                  <LinkPendingDot />
+                </Link>
+              </li>
+              <li>
+                <Link href="/track" className="flex items-center">
+                  Track your order
+                  <LinkPendingDot />
+                </Link>
+              </li>
+              <li>
+                <Link href="/contact" className="flex items-center">
+                  Contact us
+                  <LinkPendingDot />
+                </Link>
+              </li>
+              <li>
+                <Link href="/faqs" className="flex items-center">
+                  Delivery &amp; FAQs
+                  <LinkPendingDot />
+                </Link>
+              </li>
+            </ul>
+
+            {sessionPending ? (
+              // Briefly true on every fresh page load — showing the
+              // signed-out buttons here would flash at a signed-in customer.
+              <div className="mt-6 h-12 animate-pulse rounded bg-black/10" aria-hidden="true" />
             ) : session?.user ? (
               <>
-                <h2 className="text-lg font-semibold">Hi, {session.user.name}</h2>
-                <Link
-                  href="/account"
-                  className="mt-4 block bg-black py-4 text-center text-sm font-medium uppercase tracking-[0.1em] text-white"
-                >
-                  My Account
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="mt-3 block w-full border border-black py-4 text-center text-sm font-medium uppercase tracking-[0.1em] text-black"
-                >
-                  Sign Out
-                </button>
+                <p className="mt-6 text-sm text-black/50">Hi, {session.user.name}</p>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-center text-xs font-medium uppercase tracking-[0.12em]">
+                  <Link href="/account" className="bg-black py-4 text-white">
+                    My account
+                  </Link>
+                  <button type="button" onClick={handleSignOut} className="border border-black/20 bg-white py-4 uppercase">
+                    Sign out
+                  </button>
+                </div>
               </>
             ) : (
-              <>
-                <h2 className="text-lg font-semibold">My Account</h2>
-                <Link
-                  href="/account"
-                  className="mt-4 block bg-black py-4 text-center text-sm font-medium uppercase tracking-[0.1em] text-white"
-                >
-                  Sign In
+              <div className="mt-6 grid grid-cols-2 gap-3 text-center text-xs font-medium uppercase tracking-[0.12em]">
+                <Link href="/account" className="bg-black py-4 text-white">
+                  Sign in
                 </Link>
-                <Link
-                  href="/account?mode=register"
-                  className="mt-3 block border border-black py-4 text-center text-sm font-medium uppercase tracking-[0.1em] text-black"
-                >
-                  Create Account
+                <Link href="/account?mode=register" className="border border-black/20 bg-white py-4">
+                  Register
                 </Link>
-              </>
+              </div>
             )}
-          </div>
-
-          <div className="mt-8 px-4 pb-6 sm:px-6">
-            <Link
-              href="/contact"
-              className="flex items-center justify-between py-4 text-base"
-            >
-              Contact
-              <ChevronRightIcon className="h-4 w-4 text-black/40" />
-            </Link>
           </div>
         </div>
       )}

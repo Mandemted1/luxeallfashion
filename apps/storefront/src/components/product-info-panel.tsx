@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ChevronDownIcon } from "@/components/icons";
 import { useCart } from "@/lib/cart-context";
 import type { StorefrontProduct } from "@/lib/catalog";
 import { CONTACT_WHATSAPP_LOCAL } from "@/lib/contact-info";
 import { formatGhs } from "@/lib/currency";
+import { SITE_URL } from "@/lib/site";
 import { stockFor } from "@/lib/variant-stock";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
 
@@ -32,14 +33,25 @@ export function ProductInfoPanel({
   const [selectedSize, setSelectedSize] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sizeError, setSizeError] = useState(false);
-  const [justAdded, setJustAdded] = useState(false);
   const { addItem } = useCart();
 
-  useEffect(() => {
-    if (!justAdded) return;
-    const timer = setTimeout(() => setJustAdded(false), 3000);
-    return () => clearTimeout(timer);
-  }, [justAdded]);
+  const soldOut = !Object.values(product.variantStock).some((quantity) => quantity > 0);
+
+  // With one size there's nothing to pick before showing how many are left.
+  const shownSize = selectedSize || (sizeOptions.length === 1 ? sizeOptions[0] : "");
+  const left = shownSize ? stockFor(product.variantStock, shownSize, selectedColor) : 0;
+
+  // Imports leave a placeholder or just repeat the name; neither is a detail.
+  const details = description.trim();
+  const hasDetails =
+    details !== "" &&
+    ![product.name.trim().toLowerCase(), "no description yet."].includes(details.toLowerCase());
+
+  const fitQuestion = [
+    `Hi, I have a question about sizing for ${product.name}`,
+    selectedColor ? ` (${selectedColor}${selectedSize ? `, size ${selectedSize}` : ""})` : selectedSize ? ` (size ${selectedSize})` : "",
+    `: ${SITE_URL}/products/${product.slug}`,
+  ].join("");
 
   function handleAddToBag() {
     if (!selectedSize) {
@@ -56,8 +68,7 @@ export function ProductInfoPanel({
       imageSrc: product.images[0],
       size: selectedSize,
       colorName: selectedColor,
-    });
-    setJustAdded(true);
+    }, stockFor(product.variantStock, selectedSize, selectedColor));
   }
 
   return (
@@ -106,31 +117,35 @@ export function ProductInfoPanel({
         </>
       )}
 
-      <div className="mt-6 border-t border-black/10" />
-      <div className="py-2">
-        <button
-          type="button"
-          onClick={() => setDetailsOpen((open) => !open)}
-          aria-expanded={detailsOpen}
-          className="flex w-full items-center justify-between py-4 text-left text-sm font-medium"
-        >
-          Product details
-          <span className="text-xl leading-none">{detailsOpen ? "−" : "+"}</span>
-        </button>
-        {detailsOpen && (
-          <p className="pb-4 text-sm leading-relaxed text-black/70">
-            {description}
-          </p>
-        )}
-      </div>
-      <div className="border-t border-black/10" />
+      {hasDetails && (
+        <>
+          <div className="mt-6 border-t border-black/10" />
+          <div className="py-2">
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((open) => !open)}
+              aria-expanded={detailsOpen}
+              className="flex w-full items-center justify-between py-4 text-left text-sm font-medium"
+            >
+              Product details
+              <span className="text-xl leading-none">{detailsOpen ? "−" : "+"}</span>
+            </button>
+            {detailsOpen && (
+              <p className="pb-4 text-sm leading-relaxed text-black/70">
+                {details}
+              </p>
+            )}
+          </div>
+          <div className="border-t border-black/10" />
+        </>
+      )}
 
       <div className="mt-6 flex items-center justify-between">
         <span className="text-sm font-medium">Select size</span>
         <a
           href={buildWhatsAppLink(
             CONTACT_WHATSAPP_LOCAL,
-            `Hi, I have a question about sizing for ${product.name}.`,
+            fitQuestion,
           )}
           target="_blank"
           rel="noopener noreferrer"
@@ -168,19 +183,18 @@ export function ProductInfoPanel({
         <p className="mt-2 text-xs text-red-600">Please select a size.</p>
       )}
 
+      {left > 0 && left <= 2 && (
+        <p className="mt-3 text-xs font-medium text-red-600">Only {left} left</p>
+      )}
+
       <button
         type="button"
         onClick={handleAddToBag}
-        className="mt-4 bg-black py-4 text-sm font-medium uppercase tracking-[0.15em] text-white transition-colors hover:bg-stone-800"
+        disabled={soldOut}
+        className="mt-4 bg-black py-4 text-sm font-medium uppercase tracking-[0.15em] text-white transition-colors hover:bg-stone-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-black/50"
       >
-        Add To Bag
+        {soldOut ? "Sold Out" : "Add To Bag"}
       </button>
-
-      {justAdded && (
-        <p className="mt-3 text-xs uppercase tracking-[0.1em] text-black/70">
-          Added to bag.
-        </p>
-      )}
     </div>
   );
 }

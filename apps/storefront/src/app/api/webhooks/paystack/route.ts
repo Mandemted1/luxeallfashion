@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     const reference = event.data?.reference as string | undefined;
     if (reference) {
       const order = await prisma.order.findUnique({ where: { paystackReference: reference } });
-      if (order) await markOrderPaid(order.id);
+      if (order) await markOrderPaid(order.id, event.data.amount);
     }
   }
 

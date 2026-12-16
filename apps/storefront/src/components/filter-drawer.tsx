@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronDownIcon, CloseIcon, FilterIcon } from "@/components/icons";
 import type { StorefrontCategory } from "@/lib/catalog";
 import type { StorefrontProductColor } from "@/lib/catalog";
+import { SIZE_GROUPS, sizeGroup } from "@/lib/sizes";
 
 interface FilterDrawerProps {
   sizes: string[];
@@ -271,22 +272,35 @@ export function FilterDrawer({
                 />
               </button>
               {openSections.has("size") && (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {sizes.map((size) => (
-                    <button
-                      key={size}
-                      type="button"
-                      onClick={() => onToggleSize(size)}
-                      aria-pressed={selectedSizes.has(size)}
-                      className={`border px-3 py-1.5 text-xs transition-colors ${
-                        selectedSizes.has(size)
-                          ? "border-black bg-black text-white"
-                          : "border-black/20 hover:border-black"
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  ))}
+                <div className="mt-4 flex flex-col gap-4">
+                  {SIZE_GROUPS.map((group) => {
+                    const inGroup = sizes.filter((size) => sizeGroup(size) === group);
+                    if (inGroup.length === 0) return null;
+                    return (
+                      <div key={group}>
+                        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-black/40">
+                          {group}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {inGroup.map((size) => (
+                            <button
+                              key={size}
+                              type="button"
+                              onClick={() => onToggleSize(size)}
+                              aria-pressed={selectedSizes.has(size)}
+                              className={`border px-3 py-1.5 text-xs transition-colors ${
+                                selectedSizes.has(size)
+                                  ? "border-black bg-black text-white"
+                                  : "border-black/20 hover:border-black"
+                              }`}
+                            >
+                              {size}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

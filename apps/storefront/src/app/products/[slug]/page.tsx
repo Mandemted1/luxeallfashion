@@ -5,6 +5,8 @@ import { ProductGallery } from "@/components/product-gallery";
 import { ProductGrid } from "@/components/product-grid";
 import { ProductInfoPanel } from "@/components/product-info-panel";
 import { SiteHeader } from "@/components/site-header";
+import { formatGhs } from "@/lib/currency";
+import { resizedSrc } from "@/lib/image-url";
 import { getProductBySlug, getRelatedProducts } from "@/lib/catalog";
 
 export async function generateMetadata(
@@ -12,10 +14,20 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { slug } = await props.params;
   const product = await getProductBySlug(slug);
+  if (!product) return { title: "Product | Luxe All Fashion" };
+
+  const title = `${product.name} | Luxe All Fashion`;
+  const description = `${formatGhs(product.priceGhs)} · Genuine UK/US fashion, delivered across Ghana.`;
+  const image = resizedSrc(product.images[0], 800);
   return {
-    title: product
-      ? `${product.name} | Luxe All Fashion`
-      : "Product | Luxe All Fashion",
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      url: `/products/${slug}`,
+      images: [image.startsWith("/api/img") ? `${image}&f=jpg` : image],
+    },
   };
 }
 

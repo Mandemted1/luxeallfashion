@@ -6,16 +6,28 @@ import { ORDERS_EMAIL_FROM, resend, SHOP_NOTIFICATION_EMAIL } from "@/lib/resend
 
 // Called from both the Paystack webhook (source of truth, works even if
 // the customer closes the tab before being redirected back) and the
-// checkout/complete page (immediate confirmation on redirect) — either
-// one might get there first, so this is safe to call twice: the
-// paymentStatus check makes stock decrement and the email idempotent.
-export async function markOrderPaid(orderId: string): Promise<void> {
+// checkout/complete page (immediate confirmation on redirect). The two
+// usually arrive at almost the same moment, so the order is "claimed" inside
+// the transaction: only the caller that actually flips it to PAID touches
+// stock and sends emails. Returns whether the order is paid.
+export async function markOrderPaid(orderId: string, amountPaid: number): Promise<boolean> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: { items: { include: { product: true } }, customer: true, discountCode: true },
   });
 
-  if (!order || order.paymentStatus === "PAID") return;
+  if (!order) return false;
+  if (order.paymentStatus === "PAID") return true;
+  if (order.paymentStatus === "REFUNDED") return false;
+
+  // Both amounts are in pesewas. More than the total is fine (Paystack can add
+  // its fees on top), less is left unpaid for a person to look at.
+  if (!(amountPaid >= order.totalGhs)) {
+    const issue = `Paystack reported ${(amountPaid / 100).toFixed(2)} GHS paid, less than the order total. Check before shipping.`;
+    console.error(`LUX-${order.orderNumber}: ${issue}`);
+    await prisma.order.update({ where: { id: order.id }, data: { fulfillmentIssue: issue } });
+    return false;
+  }
 
   // Stock and the discount code's usage limit are both checked again here,
   // atomically, rather than trusted from the check at checkout-start — two
@@ -30,11 +42,13 @@ export async function markOrderPaid(orderId: string): Promise<void> {
   // overselling or over-redeeming.
   const issues: string[] = [];
 
-  await prisma.$transaction(async (tx) => {
-    await tx.order.update({
-      where: { id: order.id },
+  const claimed = await prisma.$transaction(async (tx) => {
+    // A second caller waits here for the first to commit, then matches nothing.
+    const claim = await tx.order.updateMany({
+      where: { id: order.id, paymentStatus: { in: ["PENDING", "FAILED"] } },
       data: { paymentStatus: "PAID" },
     });
+    if (claim.count === 0) return false;
 
     for (const item of order.items) {
       const result = await tx.productVariant.updateMany({
@@ -67,7 +81,9 @@ export async function markOrderPaid(orderId: string): Promise<void> {
         data: { fulfillmentIssue: issues.join(" ") },
       });
     }
+    return true;
   });
+  if (!claimed) return true;
 
   const items = order.items.map((item) => ({
     name: item.product.name,
@@ -89,6 +105,10 @@ export async function markOrderPaid(orderId: string): Promise<void> {
         introHtml: `<p>${escapeHtml(applyOrderEmailTokens(copy.bodyText, vars))}</p>`,
         items,
         totalGhs: order.totalGhs,
+        cta: {
+          text: "Track your order",
+          href: `${process.env.BETTER_AUTH_URL}/track/order?token=${order.confirmationToken}`,
+        },
         brand,
       }),
     });
@@ -120,4 +140,5 @@ export async function markOrderPaid(orderId: string): Promise<void> {
   } catch {
     // Same best-effort reasoning as the customer email above.
   }
+  return true;
 }

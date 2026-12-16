@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { MiniBag } from "@/components/mini-bag";
 import { MaintenanceScreen } from "@/components/maintenance-screen";
 import { NewsletterPopup } from "@/components/newsletter-popup";
 import { NewsletterSection } from "@/components/newsletter-section";
@@ -8,6 +9,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { VisitorBeacon } from "@/components/visitor-beacon";
 import { CartProvider } from "@/lib/cart-context";
 import { getHeroContent } from "@/lib/homepage-content";
+import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -21,6 +23,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  openGraph: { siteName: "Luxe All Fashion", images: ["/android-chrome-512x512.png"] },
   title: "Luxe Fashion | OG Luxemen | Chicstyle | Kiddies Space GH",
   description:
     "Premium, verified UK/US fashion: menswear, womenswear, and kidswear, delivered nationwide across Ghana.",
@@ -64,6 +68,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <NewsletterSection heading={newsletterHeading} />
           </Reveal>
           <SiteFooter />
+          <MiniBag />
         </CartProvider>
         <NewsletterPopup enabled={popupEnabled} heading={popupHeading} body={popupBody} />
       </body>

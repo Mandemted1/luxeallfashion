@@ -18,6 +18,9 @@ const CSP_REPORT_ONLY = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Lets a phone on the same Wi-Fi use the dev server; without this Next
+  // blocks its scripts and nothing on the page responds. Ignored in production.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*"],
   // Vercel's built-in image optimizer meters and caps requests separately
   // from regular hosting — once that monthly quota is exceeded, any image
   // it hasn't already optimized and cached comes back 402'd instead of

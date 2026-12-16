@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@luxe/database";
 import { ClearCartOnMount } from "@/components/clear-cart-on-mount";
+import { PendingPaymentRefresh } from "@/components/pending-payment-refresh";
 import { SiteHeader } from "@/components/site-header";
 import { formatGhs } from "@/lib/currency";
 import { CONTACT_WHATSAPP_LOCAL } from "@/lib/contact-info";
@@ -52,10 +53,18 @@ export default async function CheckoutCompletePage(
   // screen for a payment that actually succeeded.
   let paymentStatus = order.paymentStatus;
   if (paymentStatus === "PENDING" && order.paystackReference) {
-    const verification = await verifyTransaction(order.paystackReference);
-    if (verification.data?.status === "success") {
-      await markOrderPaid(order.id);
-      paymentStatus = "PAID";
+    // If Paystack can't be reached, show the pending screen (which retries)
+    // instead of an error page to someone who may have just paid.
+    try {
+      const verification = await verifyTransaction(order.paystackReference);
+      if (
+        verification.data?.status === "success" &&
+        (await markOrderPaid(order.id, verification.data.amount))
+      ) {
+        paymentStatus = "PAID";
+      }
+    } catch (error) {
+      console.error(`LUX-${order.orderNumber}: could not confirm payment`, error);
     }
   }
   const paid = paymentStatus === "PAID";
@@ -90,11 +99,12 @@ export default async function CheckoutCompletePage(
             </>
           ) : (
             <>
+              <PendingPaymentRefresh />
               <h1 className="text-3xl font-semibold">Payment Not Confirmed Yet</h1>
               <p className="mt-2 text-sm text-black/60">
                 We haven&apos;t received confirmation for order #LUX-{order.orderNumber} yet.
-                If you completed payment, this usually resolves within a minute, contact
-                us if it doesn&apos;t.
+                If you completed payment, keep this page open, it checks again
+                automatically. Contact us if it doesn&apos;t update within a few minutes.
               </p>
             </>
           )}
@@ -127,6 +137,15 @@ export default async function CheckoutCompletePage(
             >
               Chat With Us On WhatsApp
             </a>
+          )}
+
+          {paid && (
+            <Link
+              href={`/track/order?token=${token}`}
+              className="mt-6 text-sm font-medium uppercase tracking-[0.1em] underline underline-offset-4"
+            >
+              Track Your Order
+            </Link>
           )}
 
           <Link

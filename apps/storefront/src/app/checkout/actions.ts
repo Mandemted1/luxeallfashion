@@ -7,6 +7,7 @@ import type { CartItem } from "@/lib/cart-context";
 import { auth } from "@/lib/auth";
 import { resolveDiscountCode } from "@/lib/discount";
 import { initializeTransaction } from "@/lib/paystack";
+import { isValidPhone } from "@/lib/phone";
 import { isRateLimited } from "@/lib/rate-limit";
 
 export type PaymentMethod = "mobile_money" | "card";
@@ -31,9 +32,25 @@ interface ResolvedCartItem {
   brand: PrismaBrand;
 }
 
+// The bag arrives from the browser, so none of it can be trusted: a negative
+// or fractional quantity would otherwise lower the order total.
+function isValidCartItem(item: CartItem): boolean {
+  return (
+    typeof item?.slug === "string" &&
+    typeof item.size === "string" &&
+    (item.colorName == null || typeof item.colorName === "string") &&
+    Number.isInteger(item.quantity) &&
+    item.quantity > 0
+  );
+}
+
 async function resolveCartItems(
   items: CartItem[],
 ): Promise<{ error?: string; resolvedItems?: ResolvedCartItem[] }> {
+  if (!Array.isArray(items) || items.length > 50 || !items.every(isValidCartItem)) {
+    return { error: "Something in your bag isn't valid. Remove it and add it again." };
+  }
+
   const resolvedItems: ResolvedCartItem[] = [];
 
   for (const item of items) {
@@ -54,10 +71,18 @@ async function resolveCartItems(
     if (variant.quantity <= 0) {
       return { error: `${item.name} is sold out. Remove it from your bag to continue.` };
     }
-    if (variant.quantity < item.quantity) {
+    // The same size and colour listed twice must be checked against stock together.
+    const earlier = resolvedItems.find((line) => line.variantId === variant.id);
+    const quantity = item.quantity + (earlier?.quantity ?? 0);
+    if (variant.quantity < quantity) {
       return {
         error: `Only ${variant.quantity} left of ${item.name} (${item.size}${item.colorName ? `, ${item.colorName}` : ""}).`,
       };
+    }
+
+    if (earlier) {
+      earlier.quantity = quantity;
+      continue;
     }
 
     resolvedItems.push({
@@ -108,6 +133,7 @@ export async function createOrderAndInitiatePayment(input: CheckoutInput): Promi
   confirmationToken?: string;
 }> {
   if (input.items.length === 0) return { error: "Your bag is empty." };
+  if (!isValidPhone(input.phone)) return { error: "Enter a valid phone number." };
 
   const requestHeaders = await headers();
   const ip = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";

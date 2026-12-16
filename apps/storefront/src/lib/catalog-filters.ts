@@ -1,5 +1,13 @@
 import type { StorefrontProduct, StorefrontProductColor } from "@/lib/catalog";
 
+import { compareSizes } from "@/lib/sizes";
+
+function hasSizeInStock(product: StorefrontProduct, size: string): boolean {
+  return Object.entries(product.variantStock).some(
+    ([key, quantity]) => quantity > 0 && key.slice(key.indexOf("|") + 1) === size,
+  );
+}
+
 export type SortOption = "newest" | "price-asc" | "price-desc" | "name-asc";
 
 export const SORT_OPTIONS: { value: SortOption; label: string }[] = [
@@ -12,9 +20,11 @@ export const SORT_OPTIONS: { value: SortOption; label: string }[] = [
 export function getAvailableSizes(products: StorefrontProduct[]): string[] {
   const sizes = new Set<string>();
   for (const product of products) {
-    for (const size of product.sizes) sizes.add(size);
+    for (const size of product.sizes) {
+      if (hasSizeInStock(product, size)) sizes.add(size);
+    }
   }
-  return Array.from(sizes);
+  return Array.from(sizes).sort(compareSizes);
 }
 
 export function getAvailableColors(
@@ -57,7 +67,7 @@ export function applyFiltersAndSort(
 
   if (selectedSizes.size > 0) {
     result = result.filter((product) =>
-      product.sizes.some((size) => selectedSizes.has(size)),
+      product.sizes.some((size) => selectedSizes.has(size) && hasSizeInStock(product, size)),
     );
   }
 

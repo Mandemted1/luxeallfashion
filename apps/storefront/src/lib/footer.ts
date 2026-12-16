@@ -6,6 +6,7 @@ export const footerColumns = [
     links: [
       { label: "Contact us", href: "/contact" },
       { label: "FAQs", href: "/faqs" },
+      { label: "Track your order", href: "/track" },
     ],
   },
   {

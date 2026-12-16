@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useBagOpen } from "@/lib/cart-context";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { subscribeToNewsletter } from "@/app/newsletter-actions";
 import { CloseIcon } from "@/components/icons";
@@ -8,7 +10,9 @@ import { cookieDomain, cookieSecureFlag } from "@/lib/cookie-domain";
 
 const DISMISSED_COOKIE = "luxe-newsletter-popup-dismissed";
 const DISMISSED_MAX_AGE_SECONDS = 60 * 60 * 24 * 365; // 1 year
-const SHOW_DELAY_MS = 6000;
+const SHOW_DELAY_MS = 4000;
+// Ask only once someone has shown interest, and never mid-purchase.
+const PAGES_BEFORE_ASKING = 3;
 
 // A cookie (not localStorage) so "already seen this" carries over between
 // brand subdomains — localStorage is locked to the exact origin it was
@@ -25,6 +29,18 @@ function setDismissedCookie() {
   }${cookieSecureFlag()}`;
 }
 
+// Distinct pages seen this visit.
+function countPage(pathname: string): number {
+  try {
+    const seen = new Set<string>(JSON.parse(sessionStorage.getItem("luxe-pages") ?? "[]"));
+    seen.add(pathname);
+    sessionStorage.setItem("luxe-pages", JSON.stringify([...seen]));
+    return seen.size;
+  } catch {
+    return 0;
+  }
+}
+
 export function NewsletterPopup({
   enabled,
   heading,
@@ -34,6 +50,8 @@ export function NewsletterPopup({
   heading: string;
   body: string;
 }) {
+  const pathname = usePathname();
+  const bagOpen = useBagOpen();
   const [visible, setVisible] = useState(false);
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
@@ -46,13 +64,15 @@ export function NewsletterPopup({
   useEffect(() => {
     if (!enabled) return;
     if (hasDismissedCookie()) return;
+    if (pathname.startsWith("/checkout") || bagOpen) return;
+    if (countPage(pathname) < PAGES_BEFORE_ASKING) return;
 
     const timer = setTimeout(() => {
       setVisible(true);
       setDismissedCookie();
     }, SHOW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [enabled]);
+  }, [enabled, pathname, bagOpen]);
 
   useEffect(() => {
     document.body.style.overflow = visible ? "hidden" : "";

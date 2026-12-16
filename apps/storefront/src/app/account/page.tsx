@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { AccountDashboard } from "@/components/account-dashboard";
 import { AuthForm } from "@/components/auth-form";
+import { OrderHistory } from "@/components/order-history";
 import { SiteHeader } from "@/components/site-header";
 import { auth } from "@/lib/auth";
 import { ensureCustomerLinked } from "@/lib/ensure-customer-linked";
@@ -27,7 +28,10 @@ export default async function AccountPage(props: PageProps<"/account">) {
       <SiteHeader />
       <div className="px-4 pt-28 pb-20 sm:px-6 sm:pt-32 lg:px-10">
         {session ? (
-          <AccountDashboard name={session.user.name} email={session.user.email} />
+          <>
+            <AccountDashboard name={session.user.name} email={session.user.email} />
+            {session.user.emailVerified && <OrderHistory userId={session.user.id} />}
+          </>
         ) : (
           <AuthForm initialMode={initialMode} />
         )}

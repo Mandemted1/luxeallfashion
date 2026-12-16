@@ -15,7 +15,7 @@ const faqs = [
   {
     question: "Do I need an account to order?",
     answer:
-      "No, you can check out as a guest with just your name, phone number, and delivery details. Creating an account just makes it faster next time and lets you see your order history.",
+      "No, you can check out as a guest with just your name, phone number, and delivery details. Creating an account just makes it faster next time.",
   },
   {
     question: "How do I pay?",
