@@ -1,9 +1,10 @@
 import { readImageColors } from "@/lib/products";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { prisma } from "@luxe/database";
-import type { Prisma } from "@luxe/database";
 import { ProductsContent } from "@/components/products-content";
-import { fromPrismaBrand, toPrismaBrand, type Brand, type BrandFilter } from "@/lib/brands";
+import { fromPrismaBrand } from "@/lib/brands";
+import { PAGE_SIZES, pageSizeFrom, productWhere } from "@/lib/product-filters";
 import { requirePageAccess } from "@/lib/permissions";
 import type { AdminProduct } from "@/lib/products";
 
@@ -14,46 +15,25 @@ export const metadata: Metadata = {
 // Without this, Next.js can serve a cached render of admin-mutated data.
 export const dynamic = "force-dynamic";
 
-export const PRODUCTS_PAGE_SIZE = 50;
-
-function readBrandParam(value: string | string[] | undefined): BrandFilter {
-  const brandFilters: BrandFilter[] = ["og-luxemen", "chicstyle", "kiddies-space-gh"];
-  return typeof value === "string" && brandFilters.includes(value as BrandFilter)
-    ? (value as BrandFilter)
-    : "all";
-}
 
 export default async function ProductsPage(props: PageProps<"/products">) {
-  await requirePageAccess("PRODUCTS");
+  const admin = await requirePageAccess("PRODUCTS");
 
   const searchParams = await props.searchParams;
-  const brand = readBrandParam(searchParams.brand);
-  const categoryId = typeof searchParams.category === "string" ? searchParams.category : "all";
-  const search = typeof searchParams.q === "string" ? searchParams.q.trim() : "";
   const pageParam = typeof searchParams.page === "string" ? Number(searchParams.page) : 1;
   const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+  // The last choice is kept in a cookie, so it holds after leaving the page.
+  const pageSize = pageSizeFrom(searchParams.per, (await cookies()).get("products_per_page")?.value);
 
-  // Quick lists of products that need work.
-  const views: Record<string, Prisma.ProductWhereInput> = {
-    hidden: { isActive: false },
-    soldout: { variants: { some: {}, every: { quantity: 0 } } },
-    nodescription: { description: "" },
-    noprice: { OR: [{ variants: { none: {} } }, { variants: { some: { priceGhs: 0 } } }] },
-  };
-  const view = typeof searchParams.view === "string" && Object.hasOwn(views, searchParams.view) ? searchParams.view : "";
-
-  const where: Prisma.ProductWhereInput = { deletedAt: null, ...views[view] };
-  if (brand !== "all") where.brand = toPrismaBrand(brand as Brand);
-  if (categoryId !== "all") where.categoryId = categoryId;
-  if (search) where.name = { contains: search, mode: "insensitive" };
+  const where = productWhere(searchParams);
 
   const [products, totalCount, categories] = await Promise.all([
     prisma.product.findMany({
       where,
       include: { variants: true, _count: { select: { orderItems: true } } },
-      orderBy: { createdAt: "desc" },
-      take: PRODUCTS_PAGE_SIZE,
-      skip: (page - 1) * PRODUCTS_PAGE_SIZE,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: pageSize,
+      skip: (page - 1) * pageSize,
     }),
     prisma.product.count({ where }),
     prisma.category.findMany({ orderBy: [{ brand: "asc" }, { name: "asc" }] }),
@@ -98,7 +78,9 @@ export default async function ProductsPage(props: PageProps<"/products">) {
       categories={categoryItems}
       totalCount={totalCount}
       page={page}
-      pageSize={PRODUCTS_PAGE_SIZE}
+      pageSize={pageSize}
+      pageSizes={PAGE_SIZES}
+      isOwner={admin.role === "OWNER"}
     />
   );
 }

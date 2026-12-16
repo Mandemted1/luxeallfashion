@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
 import { loadMoreOrders, searchOrders, updateOrderStatus } from "@/app/(app)/orders/actions";
@@ -57,11 +57,31 @@ export function OrdersContent({
   const [orders, setOrders] = useState(initialOrders);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [brand, setBrand] = useState<BrandFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<Set<string>>(new Set());
-  const [paymentFilter, setPaymentFilter] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState("");
-  const [showAbandoned, setShowAbandoned] = useState(false);
+  // The filters live in the address, so they survive opening an order and coming back.
+  const params = useSearchParams();
+  const brand = (params.get("brand") ?? "all") as BrandFilter;
+  const statusFilter = new Set<string>(params.getAll("status"));
+  const paymentFilter = new Set<string>(params.getAll("payment"));
+  const search = params.get("q") ?? "";
+  const showAbandoned = params.has("unpaid");
+
+  function setParam(key: string, values: string[]) {
+    // Read from the address itself, so two changes in a row both stick.
+    const next = new URLSearchParams(window.location.search);
+    next.delete(key);
+    for (const value of values) if (value) next.append(key, value);
+    window.history.replaceState(null, "", next.size ? `?${next}` : window.location.pathname);
+  }
+  const setBrand = (value: BrandFilter) => setParam("brand", [value === "all" ? "" : value]);
+  const setStatusFilter = (value: Set<string>) => setParam("status", [...value]);
+  const setPaymentFilter = (value: Set<string>) => setParam("payment", [...value]);
+  const setSearch = (value: string) => setParam("q", [value]);
+  const setShowAbandoned = (value: boolean) => setParam("unpaid", [value ? "1" : ""]);
+
+  useEffect(() => {
+    sessionStorage.setItem("list:/orders", params.toString());
+  }, [params]);
+
   const [found, setFound] = useState<{ term: string; orders: AdminOrder[] }>({ term: "", orders: [] });
 
   // A refresh (after a status change or undo) sends new rows; without this the
@@ -247,7 +267,7 @@ export function OrdersContent({
                     ? orderTotalGhs(order)
                     : orderBrandPortionGhs(order, brand as Brand);
                 return (
-                  <TableRow key={order.id}>
+                  <TableRow key={order.id} id={`o-${order.orderNumber}`} className="scroll-mt-4">
                     <TableCell>
                       <Link
                         href={`/orders/${order.orderNumber}`}

@@ -1,15 +1,18 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import {
+  addColorAndSizes,
   addProductImage,
-  setImageColor,
-  addVariant,
   deleteProduct,
   removeProductImage,
   removeVariant,
+  setCoverImage,
+  setImageColor,
   toggleProductActive,
   toggleProductNewIn,
   updateProduct,
@@ -17,20 +20,13 @@ import {
   updateVariantStock,
 } from "@/app/(app)/products/actions";
 import { ColorPhotos } from "@/components/color-photos";
+import { FileUploadInput } from "@/components/file-upload-input";
 import { PencilIcon, TrashIcon } from "@/components/icons";
-import { StockBadge } from "@/components/stock-badge";
+import { PriceField } from "@/components/price-field";
+import { SaveNotice } from "@/components/save-notice";
+import { StockStepper } from "@/components/stock-stepper";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -40,12 +36,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { brandLabel } from "@/lib/brands";
 import { ColorPicker, SizePicker } from "@/components/variant-pickers";
-import type { Brand } from "@/lib/brands";
+import { brandLabel, type Brand } from "@/lib/brands";
 import { formatGhs } from "@/lib/currency";
-import { COLOR_OPTIONS, colorHexFor, isSizeless, nearestColorName } from "@/lib/variant-options";
-import { type AdminProduct, type AdminProductVariant } from "@/lib/products";
+import { MAX_PRODUCT_IMAGES, type AdminProduct, type AdminProductVariant } from "@/lib/products";
+import { useSaveQueue, type SaveQueue } from "@/lib/use-save-queue";
+import { COLOR_OPTIONS, colorHexFor, compareVariantSizes, isSizeless, nearestColorName } from "@/lib/variant-options";
+
+const card = "rounded-xl border border-black/10 bg-white p-4 sm:p-5";
+const label = "text-xs font-medium tracking-[0.1em] text-black/50 uppercase";
 
 function StockCell({
   variant,
@@ -107,7 +106,9 @@ function VariantRow({
   onCommitStock,
   onUpdate,
   onRemove,
+  canPrice,
 }: {
+  canPrice: boolean;
   variant: AdminProductVariant;
   onCommitStock: (variantId: string, quantity: number, previous: number) => Promise<{ error?: string }>;
   onUpdate: (
@@ -216,6 +217,7 @@ function VariantRow({
             type="number"
             min={0}
             step="0.01"
+            disabled={!canPrice}
             value={priceCedis}
             onChange={(event) => setPriceCedis(event.target.value)}
             aria-label="Price (GHS)"
@@ -299,96 +301,123 @@ function VariantRow({
   );
 }
 
-function AddVariantForm({
-  productId,
-  brand,
+function AddColorForm({
+  product,
   categoryName,
-  usualPrice,
+  isOwner,
+  save,
   onAdded,
 }: {
-  productId: string;
-  brand: Brand;
+  product: AdminProduct;
   categoryName: string;
-  usualPrice: number | undefined;
+  isOwner: boolean;
+  save: SaveQueue["save"];
   onAdded: () => void;
 }) {
+  const usual = product.variants[0]?.priceGhs;
+  const existingSizes = [...new Set(product.variants.map((variant) => variant.size))];
   const [open, setOpen] = useState(false);
-  const [size, setSize] = useState("");
+  const [sizes, setSizes] = useState<string[]>(existingSizes);
   const [color, setColor] = useState("");
   const [shadeHex, setShadeHex] = useState("");
-  const [priceCedis, setPriceCedis] = useState(usualPrice ? String(usualPrice / 100) : "");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [priceCedis, setPriceCedis] = useState(usual ? String(usual / 100) : "");
   const [quantity, setQuantity] = useState("1");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  function close() {
+    setOpen(false);
+    setColor("");
+    setShadeHex("");
+    setPhotos([]);
+    setSizes(existingSizes);
+    setError("");
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const chosenSize = size || (isSizeless(categoryName) ? "One Size" : "");
-    if (!chosenSize) return setError("Tap a size.");
+    const chosen = sizes.length ? sizes : isSizeless(categoryName) ? ["One Size"] : [];
+    if (!color) return setError("Tap a colour.");
+    if (!chosen.length) return setError("Tap a size.");
     setSubmitting(true);
     setError("");
-    const colorName = color || "Assorted";
-    try {
-      const result = await addVariant({
-        productId,
-        size: chosenSize,
-        colorName,
-        colorHex: shadeHex || colorHexFor(colorName),
-        priceGhs: Math.round(Number(priceCedis) * 100),
+    let failed = "";
+    const ok = await save(async () => {
+      const result = await addColorAndSizes({
+        productId: product.id,
+        colorName: color,
+        colorHex: shadeHex || colorHexFor(color),
+        sizes: chosen,
         quantity: Number(quantity),
+        priceGhs: Math.round(Number(priceCedis) * 100),
+        photos,
       });
-      if (result.error) return setError(result.error);
-      setSize("");
-      setColor("");
-      setShadeHex("");
-      setQuantity("1");
-      setOpen(false);
-      onAdded();
-    } catch {
-      setError("Couldn't save. Try again.");
-    } finally {
-      setSubmitting(false);
-    }
+      failed = result.error ?? "";
+      if (!failed) onAdded();
+      return result;
+    });
+    setSubmitting(false);
+    if (ok) close();
+    else setError(failed || "Couldn't save. Try again.");
   }
 
   if (!open) {
     return (
-      <div className="border-t border-black/10 px-5 py-4">
-        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-          + Add size or colour
-        </Button>
-      </div>
+      <Button type="button" variant="outline" className="h-11 self-start" onClick={() => setOpen(true)}>
+        + Add a colour or size
+      </Button>
     );
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4 border-t border-black/10 px-5 py-4">
-      <SizePicker brand={brand} categoryName={categoryName} selected={size ? [size] : []} onToggle={(next) => setSize(next === size ? "" : next)} />
-      <ColorPicker
-        selected={color ? [color] : []}
-        onToggle={(next, hex) => {
-          // Functional, because a replaced shade calls this twice in a row.
-          setColor((current) => (current === next ? "" : next));
-          setShadeHex(hex);
-        }}
-      />
+    <form onSubmit={submit} className="flex flex-col gap-5 rounded-lg border border-black/15 bg-stone-50 p-4">
+      <div className="flex flex-col gap-2">
+        <p className={label}>Colour</p>
+        <ColorPicker
+          selected={color ? [color] : []}
+          onToggle={(next, hex) => {
+            // Functional, because a replaced shade calls this twice in a row.
+            setColor((current) => (current === next ? "" : next));
+            setShadeHex(hex);
+          }}
+        />
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className={label}>Photos of this colour (optional)</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {photos.map((url) => (
+            <button key={url} type="button" aria-label="Remove this photo" onClick={() => setPhotos((list) => list.filter((item) => item !== url))} className="relative h-20 w-20 overflow-hidden rounded-lg border border-black/10">
+              <Image src={url} alt="" fill sizes="80px" className="object-cover" />
+              <span className="absolute inset-x-0 bottom-0 bg-black/70 text-xs text-white">Remove</span>
+            </button>
+          ))}
+          {photos.length < MAX_PRODUCT_IMAGES && (
+            <FileUploadInput folder="products" label="Add Photos" maxFiles={MAX_PRODUCT_IMAGES - photos.length} onUploaded={(url) => setPhotos((list) => [...list, url])} />
+          )}
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className={label}>Sizes</p>
+        <SizePicker brand={product.brand as Brand} categoryName={categoryName} selected={sizes} onToggle={(size) => setSizes((list) => (list.includes(size) ? list.filter((item) => item !== size) : [...list, size]))} />
+      </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs text-black/50">
-          Price (GHS)
-          <Input type="number" inputMode="decimal" min={0} step="0.01" value={priceCedis} onChange={(event) => setPriceCedis(event.target.value)} className="h-11 w-28" />
+          Stock for each
+          <Input type="number" inputMode="numeric" min={0} value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-11 w-24 bg-white" />
         </label>
         <label className="flex flex-col gap-1 text-xs text-black/50">
-          Stock
-          <Input type="number" inputMode="numeric" min={0} value={quantity} onChange={(event) => setQuantity(event.target.value)} className="h-11 w-24" />
+          Price (GHS)
+          <Input type="number" inputMode="decimal" min={0} step="0.01" disabled={!isOwner && Boolean(usual)} value={priceCedis} onChange={(event) => setPriceCedis(event.target.value)} className="h-11 w-28 bg-white" />
         </label>
         <Button type="submit" disabled={submitting} className="h-11">
           {submitting ? "Adding..." : "Add"}
         </Button>
-        <Button type="button" variant="ghost" onClick={() => setOpen(false)} className="h-11">
+        <Button type="button" variant="ghost" onClick={close} className="h-11">
           Cancel
         </Button>
       </div>
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
     </form>
   );
 }
@@ -396,486 +425,327 @@ function AddVariantForm({
 export function ProductDetailContent({
   product,
   categories,
+  isOwner,
+  listHref,
+  previousHref,
+  nextHref,
+  position,
+  total,
 }: {
   product: AdminProduct;
   categories: { id: string; name: string; parentId: string | null }[];
+  isOwner: boolean;
+  listHref: string;
+  previousHref: string | null;
+  nextHref: string | null;
+  position: number;
+  total: number;
 }) {
-  const topLevelCategories = categories.filter((category) => !category.parentId);
-  const childCategoriesByParent = categories.reduce<Record<string, typeof categories>>(
-    (acc, category) => {
-      if (!category.parentId) return acc;
-      (acc[category.parentId] ??= []).push(category);
-      return acc;
-    },
-    {},
-  );
-  const hasCategoryGroups = childCategoriesByParent && Object.keys(childCategoriesByParent).length > 0;
   const router = useRouter();
-  const [isActive, setIsActive] = useState(product.isActive);
-  const [isNewIn, setIsNewIn] = useState(product.isNewIn);
-  const [activeImage, setActiveImage] = useState(0);
-  const [activeToggleError, setActiveToggleError] = useState("");
-  const [imageError, setImageError] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
+  const { save, settle, saving, notice } = useSaveQueue();
+  const refresh = () => router.refresh();
 
+  const description0 = product.description === "No description yet." ? "" : product.description;
   const [name, setName] = useState(product.name);
   const [brandName, setBrandName] = useState(product.brandName ?? "");
-  const [description, setDescription] = useState(product.description);
+  const [description, setDescription] = useState(description0);
   const [material, setMaterial] = useState(product.material ?? "");
-  const [categoryId, setCategoryId] = useState(product.categoryId);
-  const [detailsError, setDetailsError] = useState("");
-  const [savingDetails, setSavingDetails] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
-  // Name, brand, description, and material are edited freely and only
-  // committed via the explicit Save bar below — category is a dropdown
-  // selection, which already reads as a deliberate, immediate action, so
-  // it keeps saving straight through saveField on change.
-  const detailsDirty =
-    name !== product.name ||
-    brandName !== (product.brandName ?? "") ||
-    description !== product.description ||
-    material !== (product.material ?? "");
+  // Runs one change, then reloads what's on screen.
+  const run = (action: () => Promise<{ error?: string } | void>) =>
+    save(async () => {
+      const result = await action();
+      refresh();
+      return result;
+    });
 
-  useEffect(() => {
-    if (!savedFlash) return;
-    const timeout = setTimeout(() => setSavedFlash(false), 2500);
-    return () => clearTimeout(timeout);
-  }, [savedFlash]);
+  // Text saves when you leave the box.
+  function saveText(patch: { name?: string; brandName?: string; description?: string; material?: string }, changed: boolean) {
+    if (changed) run(() => updateProduct(product.id, patch));
+  }
 
-  async function saveField(patch: {
-    name?: string;
-    brandName?: string;
-    description?: string;
-    material?: string;
-    categoryId?: string;
-  }) {
-    const result = await updateProduct(product.id, patch);
-    if (result.error) {
-      setDetailsError(result.error);
-      return;
+  const variants = product.variants;
+  const colors = [...new Set(variants.map((variant) => variant.colorName))];
+  const sizes = [...new Set(variants.map((variant) => variant.size))].sort(compareVariantSizes);
+  const prices = variants.map((variant) => variant.priceGhs);
+  const categoryName = categories.find((c) => c.id === product.categoryId)?.name ?? "";
+  const units = variants.reduce((sum, variant) => sum + variant.quantity, 0);
+
+  async function setLive(live: boolean) {
+    if (live === product.isActive) return true;
+    if (live && prices.some((price) => price <= 0)) {
+      window.alert("Add a price before publishing.");
+      return false;
     }
-    setDetailsError("");
-    router.refresh();
+    if (live && !product.images.length && !window.confirm("This product has no photo. Publish it anyway?")) return false;
+    return run(() => toggleProductActive(product.id, live));
   }
 
-  // Warns before closing the tab or following a link with unsaved changes.
-  useEffect(() => {
-    if (!detailsDirty) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
-    const click = (event: MouseEvent) => {
-      const link = (event.target as Element).closest?.("a[href]");
-      if (!link || link.getAttribute("target") === "_blank") return;
-      if (window.confirm("Leave without saving your changes?")) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", click, true);
-    return () => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", click, true);
-    };
-  }, [detailsDirty]);
-
-  async function handleSaveDetails() {
-    setSavingDetails(true);
-    setDetailsError("");
-    try {
-      const result = await updateProduct(product.id, { name, brandName, description, material });
-      if (result.error) {
-        setDetailsError(result.error);
-        return;
-      }
-      setSavedFlash(true);
-      router.refresh();
-    } catch {
-      setDetailsError("Couldn't save. Try again.");
-    } finally {
-      setSavingDetails(false);
-    }
+  async function finish() {
+    setLeaving(true);
+    // Lets anything typed a moment ago finish saving first.
+    if ((await settle()) && (await setLive(true))) router.push(nextHref ?? listHref);
+    else setLeaving(false);
   }
 
-  function handleDiscardDetails() {
-    setName(product.name);
-    setBrandName(product.brandName ?? "");
-    setDescription(product.description);
-    setMaterial(product.material ?? "");
-    setDetailsError("");
+  async function go(href: string | null) {
+    if (!href) return;
+    setLeaving(true);
+    if (await settle()) router.push(href);
+    else setLeaving(false);
   }
 
-  // Flips the button instantly instead of waiting on a database round trip
-  // first — the guard disabling this button already ruled out the one
-  // way this call can fail (no variants yet), so the common case is safe
-  // to assume and only unwind if the server disagrees.
-  async function handleToggleActive() {
-    const next = !isActive;
-    setIsActive(next);
-    setActiveToggleError("");
-    try {
-      const result = await toggleProductActive(product.id, next);
-      if (result.error) {
-        setIsActive(!next);
-        setActiveToggleError(result.error);
-        return;
-      }
-      router.refresh();
-    } catch {
-      setIsActive(!next);
-      setActiveToggleError("Couldn't save. Try again.");
-    }
+  async function removeImage(url: string) {
+    if (window.confirm("Delete this photo? This can't be undone.")) run(() => removeProductImage(product.id, url));
   }
 
-  async function handleToggleNewIn() {
-    const next = !isNewIn;
-    setIsNewIn(next);
-    try {
-      const result = await toggleProductNewIn(product.id, next);
-      if (result.error) {
-        setIsNewIn(!next);
-        return;
-      }
-      router.refresh();
-    } catch {
-      setIsNewIn(!next);
-    }
-  }
-
-  async function handleStockCommit(variantId: string, quantity: number, previous: number) {
-    const result = await updateVariantStock(variantId, quantity, previous);
-    router.refresh();
-    return result;
-  }
-
-  async function handleVariantUpdate(
-    variantId: string,
-    patch: { size: string; colorName: string; colorHex: string; priceGhs: number },
-  ) {
-    const result = await updateVariant(variantId, patch);
-    if (!result.error) router.refresh();
-    return result;
-  }
-
-  async function handleVariantRemove(variantId: string) {
-    const result = await removeVariant(variantId);
-    if (!result.error) router.refresh();
-    return result;
-  }
-
-  async function handleDelete() {
+  async function remove() {
     if (!window.confirm(`Delete "${product.name}"? This can't be undone.`)) return;
-    setDeleting(true);
-    setDeleteError("");
-    try {
-      const result = await deleteProduct(product.id);
-      if (result.error) {
-        setDeleteError(result.error);
-        return;
-      }
-      router.push("/products");
-    } catch {
-      setDeleteError("Couldn't delete. Try again.");
-    } finally {
-      setDeleting(false);
-    }
+    if (await save(() => deleteProduct(product.id))) router.push(listHref);
   }
 
-  async function handleTagImage(url: string, color: string | null) {
-    const result = await setImageColor(product.id, url, color);
-    setImageError(result.error ?? "");
-    router.refresh();
-  }
-
-  async function handleImageUploaded(url: string, color: string | null) {
-    const result = await addProductImage(product.id, url, color);
-    if (result.error) {
-      setImageError(result.error);
-      return;
-    }
-    setImageError("");
-    router.refresh();
-  }
-
-  async function handleRemoveImage(url: string) {
-    if (!window.confirm("Delete this photo? This can't be undone.")) return;
-    if (activeImage === product.images.length - 1) {
-      setActiveImage(Math.max(0, product.images.length - 2));
-    }
-    await removeProductImage(product.id, url);
-    router.refresh();
-  }
-
-  const totalStock = product.variants.reduce((sum, variant) => sum + variant.quantity, 0);
+  const arrow = "flex h-10 w-10 items-center justify-center rounded-lg border border-black/15 bg-white hover:border-black";
 
   return (
-    <div>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-              Photos
-            </p>
-          </CardHeader>
-          <CardContent>
-            <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-black/10 bg-stone-100">
-              {product.images[activeImage] && (
-                <Image
-                  src={product.images[activeImage]}
-                  alt={product.name}
-                  fill
-                  sizes="(min-width: 1024px) 50vw, 100vw"
-                  className="object-cover"
-                />
-              )}
-            </div>
-            <div className="mt-4">
-              <ColorPhotos
-                images={product.images}
-                tags={product.imageColors}
-                colors={Array.from(new Set(product.variants.map((variant) => variant.colorName)))}
-                onUploaded={handleImageUploaded}
-                onRemove={handleRemoveImage}
-                onTag={handleTagImage}
-                onSelect={(url) => setActiveImage(product.images.indexOf(url))}
-              />
-            </div>
-            {imageError && <p className="mt-1 text-xs text-red-600">{imageError}</p>}
-          </CardContent>
-        </Card>
-
-        <div className="flex flex-col gap-6">
-          <Card>
-            <CardHeader>
-              <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                Product Info
-              </p>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-5">
-              <div className="flex flex-wrap items-end gap-6">
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                    Store
-                  </p>
-                  <p className="text-sm font-medium">{brandLabel(product.brand)}</p>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                    Category
-                  </p>
-                  <Select
-                    value={categoryId}
-                    onValueChange={(next) => {
-                      setCategoryId(next);
-                      saveField({ categoryId: next });
-                    }}
-                  >
-                    <SelectTrigger size="sm" className="w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {hasCategoryGroups
-                        ? topLevelCategories.map((category) => {
-                            const children = childCategoriesByParent[category.id] ?? [];
-                            if (children.length === 0) {
-                              return (
-                                <SelectItem key={category.id} value={category.id}>
-                                  {category.name}
-                                </SelectItem>
-                              );
-                            }
-                            return (
-                              <SelectGroup key={category.id}>
-                                <SelectLabel>{category.name}</SelectLabel>
-                                {children.map((child) => (
-                                  <SelectItem key={child.id} value={child.id}>
-                                    {child.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            );
-                          })
-                        : categories.map((category) => (
-                            <SelectItem key={category.id} value={category.id}>
-                              {category.name}
-                            </SelectItem>
-                          ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                  Brand Name <span className="text-black/30">(optional)</span>
-                </p>
-                <Input
-                  value={brandName}
-                  onChange={(event) => setBrandName(event.target.value)}
-                  placeholder="ZARA, Nike, Reiss..."
-                  className="max-w-xs"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                  Product Name
-                </p>
-                <input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  aria-label="Product name"
-                  className="w-full border-b border-transparent bg-transparent p-0 pb-1 text-3xl font-semibold transition-colors hover:border-black/15 focus:border-black/30 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 border-t border-black/10 pt-5">
-                <Button
-                  variant={isNewIn ? "default" : "outline"}
-                  onClick={handleToggleNewIn}
-                >
-                  {isNewIn ? "Showing in New In" : "Show in New In"}
-                </Button>
-                <Button
-                  variant={isActive ? "outline" : "default"}
-                  onClick={handleToggleActive}
-                  disabled={!isActive && product.variants.length === 0}
-                  title={
-                    !isActive && product.variants.length === 0
-                      ? "Add at least one size/color before setting this product Active."
-                      : undefined
-                  }
-                >
-                  {isActive ? "Set Inactive" : "Set Active"}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={handleDelete}
-                  disabled={deleting}
-                  className="ml-auto"
-                  title={
-                    product.orderCount > 0
-                      ? "This product has order history. It'll be hidden everywhere but kept internally so past orders still resolve."
-                      : undefined
-                  }
-                >
-                  Delete
-                </Button>
-              </div>
-              {deleteError && <p className="text-right text-xs text-red-600">{deleteError}</p>}
-              {activeToggleError && (
-                <p className="text-right text-xs text-red-600">{activeToggleError}</p>
-              )}
-            </CardContent>
-          </Card>
-
-          {product.variants.length === 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800">
-              {isActive ? (
-                <>
-                  This product has no sizes/colors added yet, but it&apos;s{" "}
-                  <strong className="font-semibold">live on the storefront right now</strong>,
-                  customers will see it with no way to buy it. Add at least one variant below,
-                  or set it Inactive until it&apos;s ready.
-                </>
-              ) : (
-                <>This product has no sizes/colors added yet, add at least one variant below before setting it Active.</>
-              )}
-            </div>
+    <div className="mx-auto flex max-w-3xl flex-col gap-4 pb-24">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href={listHref} className={`${label} hover:text-black`}>
+          ← Back to Products
+        </Link>
+        <div className="flex items-center gap-2 text-sm text-black/50">
+          {previousHref ? (
+            <Link href={previousHref} aria-label="Previous product" className={arrow}><ChevronLeft className="size-4" /></Link>
+          ) : (
+            <span className={`${arrow} opacity-30`}><ChevronLeft className="size-4" /></span>
           )}
-
-          <Card className="gap-0 py-0">
-            <div className="flex items-center justify-between border-b border-black/10 px-5 py-4">
-              <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                Variants
-              </p>
-              <div className="flex items-center gap-2 text-sm">
-                <span className="text-black/50">{totalStock} units</span>
-                <StockBadge quantity={totalStock} />
-              </div>
-            </div>
-            {product.variants.length > 0 && (
-              <div className="overflow-x-auto">
-                <Table className="sm:min-w-[480px]">
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead>Size / Color</TableHead>
-                      <TableHead className="max-sm:hidden">SKU</TableHead>
-                      <TableHead className="text-right">Price</TableHead>
-                      <TableHead className="text-right">Stock</TableHead>
-                      <TableHead />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {product.variants.map((variant) => (
-                      <VariantRow
-                        key={variant.id}
-                        variant={variant}
-                        onCommitStock={handleStockCommit}
-                        onUpdate={handleVariantUpdate}
-                        onRemove={handleVariantRemove}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-            <AddVariantForm
-              productId={product.id}
-              brand={product.brand}
-              categoryName={categories.find((c) => c.id === product.categoryId)?.name ?? ""}
-              usualPrice={product.variants[0]?.priceGhs}
-              onAdded={() => router.refresh()}
-            />
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <p className="text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                Description
-              </p>
-            </CardHeader>
-            <CardContent>
-              <Textarea
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                rows={3}
-              />
-
-              <p className="mt-4 text-xs font-medium tracking-[0.1em] text-black/50 uppercase">
-                Material
-              </p>
-              <Input
-                value={material}
-                onChange={(event) => setMaterial(event.target.value)}
-                placeholder="e.g. 100% Cotton"
-                className="mt-3"
-              />
-            </CardContent>
-          </Card>
+          <span>{position.toLocaleString()} of {total.toLocaleString()}</span>
+          {nextHref ? (
+            <Link href={nextHref} aria-label="Next product" className={arrow}><ChevronRight className="size-4" /></Link>
+          ) : (
+            <span className={`${arrow} opacity-30`}><ChevronRight className="size-4" /></span>
+          )}
         </div>
       </div>
 
-      {detailsDirty && (
-        <div className="fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t border-black/10 bg-white px-4 py-3 shadow-[0_-2px_12px_rgba(0,0,0,0.08)]">
-          <p className="text-xs font-medium tracking-[0.08em] text-black/60 uppercase">
-            Unsaved changes to name, brand, description, or material
-          </p>
-          <Button onClick={handleSaveDetails} disabled={savingDetails}>
-            {savingDetails ? "Saving..." : "Save Changes"}
-          </Button>
-          <Button variant="ghost" onClick={handleDiscardDetails} disabled={savingDetails}>
-            Discard
-          </Button>
-          {detailsError && <p className="w-full text-center text-xs text-red-600">{detailsError}</p>}
+      <section className={card}>
+        <div className="flex gap-4">
+          <div className="relative h-28 w-22 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+            {product.images[0] ? (
+              <Image src={product.images[0]} alt="" fill sizes="96px" className="object-cover" />
+            ) : (
+              <div className="flex h-full items-center justify-center text-black/25"><ImageOff className="size-6" /></div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onBlur={() => {
+                if (!name.trim()) return setName(product.name);
+                saveText({ name }, name !== product.name);
+              }}
+              aria-label="Product name"
+              className="w-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-xl font-semibold outline-none focus:border-black"
+            />
+            <p className="mt-1.5 text-sm text-black/50">
+              {brandLabel(product.brand)} · {categoryName} · {units} in stock
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-lg border border-black/15 p-0.5" role="group" aria-label="Visibility">
+                {[false, true].map((live) => (
+                  <button
+                    key={String(live)}
+                    type="button"
+                    aria-pressed={product.isActive === live}
+                    onClick={() => setLive(live)}
+                    className={`h-9 rounded-md px-4 text-sm font-medium ${product.isActive === live ? (live ? "bg-emerald-600 text-white" : "bg-black text-white") : "text-black/60"}`}
+                  >
+                    {live ? "Live" : "Hidden"}
+                  </button>
+                ))}
+              </div>
+              {product.isActive && (
+                <a href={`https://www.luxeallfashion.com/products/${product.slug}`} target="_blank" rel="noopener noreferrer" className="text-sm underline underline-offset-4">
+                  View in shop ↗
+                </a>
+              )}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={product.isNewIn} onChange={() => run(() => toggleProductNewIn(product.id, !product.isNewIn))} className="h-4 w-4 accent-black" />
+                Show in New In
+              </label>
+            </div>
+          </div>
         </div>
-      )}
-      {savedFlash && !detailsDirty && (
-        <div className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-center gap-2 border-t border-emerald-200 bg-emerald-50 px-4 py-3">
-          <p className="text-xs font-medium tracking-[0.08em] text-emerald-700 uppercase">✓ Saved</p>
+      </section>
+
+      <section className={`${card} flex flex-wrap items-center justify-between gap-3`}>
+        <p className={label}>Price</p>
+        <div className="flex items-center gap-3">
+          <PriceField productId={product.id} name={product.name} prices={prices} canEdit={isOwner} save={save} onSaved={refresh} />
+          <span className="text-sm text-black/50">{isOwner ? "for every size" : "set by the owner"}</span>
         </div>
+      </section>
+
+      <section className={`${card} flex flex-col gap-4`}>
+        <p className={label}>Stock</p>
+        {variants.length === 0 && (
+          <p className="text-sm text-amber-800">No sizes yet. Add one before this product can be sold.</p>
+        )}
+        {colors.map((color) => (
+          <div key={color} role="group" aria-label={`${color} stock`} className="flex flex-col gap-2 border-b border-black/5 pb-3 last:border-b-0">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <span className="h-3.5 w-3.5 rounded-full border border-black/15" style={{ backgroundColor: variants.find((v) => v.colorName === color)?.colorHex }} />
+              {color}
+            </p>
+            <div className="flex flex-wrap gap-x-4 gap-y-3">
+              {sizes.map((size) => {
+                const variant = variants.find((v) => v.colorName === color && v.size === size);
+                return (
+                  <div key={size} className="flex flex-col items-center gap-1">
+                    <span className="text-xs text-black/50">{size}</span>
+                    {variant ? (
+                      <StockStepper variantId={variant.id} quantity={variant.quantity} label={`${size} ${color}`} save={save} onSaved={refresh} />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          run(() =>
+                            addColorAndSizes({
+                              productId: product.id,
+                              colorName: color,
+                              colorHex: variants.find((v) => v.colorName === color)!.colorHex,
+                              sizes: [size],
+                              quantity: 1,
+                              priceGhs: prices[0],
+                              photos: [],
+                            }),
+                          )
+                        }
+                        className="h-10 w-28 rounded-lg border border-dashed border-black/20 text-sm text-black/40 hover:border-black hover:text-black"
+                      >
+                        + add
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <AddColorForm key={`${variants.length}-${prices[0]}`} product={product} categoryName={categoryName} isOwner={isOwner} save={save} onAdded={refresh} />
+      </section>
+
+      <section className={`${card} flex flex-col gap-3`}>
+        <p className={label}>Photos</p>
+        <ColorPhotos
+          images={product.images}
+          tags={product.imageColors}
+          colors={colors}
+          onUploaded={(url, color) => run(() => addProductImage(product.id, url, color))}
+          onRemove={removeImage}
+          onTag={(url, color) => run(() => setImageColor(product.id, url, color))}
+          onCover={(url) => run(() => setCoverImage(product.id, url))}
+        />
+      </section>
+
+      <details className={card}>
+        <summary className={`${label} cursor-pointer`}>Description, brand, category</summary>
+        <div className="mt-4 flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className={label}>Description</span>
+            <Textarea value={description} rows={3} placeholder="No description yet" onChange={(event) => setDescription(event.target.value)} onBlur={() => saveText({ description }, description !== description0)} />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <label className="flex flex-col gap-1.5">
+              <span className={label}>Brand</span>
+              <Input value={brandName} placeholder="ZARA, Reiss..." onChange={(event) => setBrandName(event.target.value)} onBlur={() => saveText({ brandName }, brandName !== (product.brandName ?? ""))} />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className={label}>Material</span>
+              <Input value={material} placeholder="100% Cotton" onChange={(event) => setMaterial(event.target.value)} onBlur={() => saveText({ material }, material !== (product.material ?? ""))} />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className={label}>Category</span>
+              <select value={product.categoryId} onChange={(event) => run(() => updateProduct(product.id, { categoryId: event.target.value }))} className="h-9 rounded-md border border-black/15 bg-white px-2 text-sm">
+                {categories.map((category) => {
+                  const parent = categories.find((c) => c.id === category.parentId);
+                  return (
+                    <option key={category.id} value={category.id}>
+                      {parent ? `${parent.name} › ` : ""}
+                      {category.name}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          </div>
+        </div>
+      </details>
+
+      {variants.length > 0 && (
+        <details className={card}>
+          <summary className={`${label} cursor-pointer`}>Rename or remove sizes and colours</summary>
+          <div className="mt-3 overflow-x-auto">
+            <Table className="sm:min-w-[480px]">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Size / Colour</TableHead>
+                  <TableHead className="max-sm:hidden">SKU</TableHead>
+                  <TableHead className="text-right">Price</TableHead>
+                  <TableHead className="text-right">Stock</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {variants.map((variant) => (
+                  <VariantRow
+                    key={variant.id}
+                    variant={variant}
+                    canPrice={isOwner}
+                    onCommitStock={async (id, quantity, previous) => {
+                      const result = await updateVariantStock(id, quantity, previous);
+                      refresh();
+                      return result;
+                    }}
+                    onUpdate={async (id, patch) => {
+                      const result = await updateVariant(id, patch);
+                      if (!result.error) refresh();
+                      return result;
+                    }}
+                    onRemove={async (id) => {
+                      const result = await removeVariant(id);
+                      if (!result.error) refresh();
+                      return result;
+                    }}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </details>
       )}
+
+      <Button variant="destructive" onClick={remove} className="self-start">
+        Delete product
+      </Button>
+
+      <div className="sticky bottom-0 z-10 -mx-1 flex items-center gap-2 border-t border-black/10 bg-white/95 px-1 py-3 backdrop-blur">
+        {/* Waits for anything just typed to save before moving on. */}
+        <Button variant="outline" className="h-12 px-3 sm:px-5" disabled={!previousHref || leaving} onClick={() => go(previousHref)}>
+          ← Previous
+        </Button>
+        <Button variant="outline" className="h-12 px-3 sm:px-5" disabled={!nextHref || leaving} onClick={() => go(nextHref)}>
+          Next →
+        </Button>
+        {!product.isActive && (
+          <Button className="ml-auto h-12 px-4 sm:px-6" onClick={finish} disabled={leaving || !variants.length}>
+            {leaving ? "Saving..." : nextHref ? "Publish and next" : "Publish"}
+          </Button>
+        )}
+      </div>
+
+      <SaveNotice saving={saving} notice={notice} />
     </div>
   );
 }

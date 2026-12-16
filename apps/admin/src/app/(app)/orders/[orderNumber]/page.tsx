@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@luxe/database";
 import { PackingSlip, PrintButton, RefundNotice, StaffNote } from "@/components/order-extras";
+import { BackToList } from "@/components/back-to-list";
 import { OrderStatusControl } from "@/components/order-status-control";
 import { brandLabel } from "@/lib/brands";
 import { formatGhs } from "@/lib/currency";
@@ -68,12 +68,9 @@ export default async function OrderDetailPage(
     <>
     <PackingSlip order={order} />
     <div className="print:hidden">
-      <Link
-        href="/orders"
-        className="text-xs font-medium uppercase tracking-[0.1em] text-black/50 hover:text-black"
-      >
+      <BackToList href="/orders" row={`o-${order.orderNumber}`}>
         ← Back to Orders
-      </Link>
+      </BackToList>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
         <div>

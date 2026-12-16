@@ -9,6 +9,7 @@ import { bulkSetProductActive } from "@/app/(app)/products/actions";
 import { BrandTabs } from "@/components/brand-tabs";
 import { BulkImportSheet } from "@/components/bulk-import-sheet";
 import { NewProductForm } from "@/components/new-product-form";
+import { QuickEditList } from "@/components/quick-edit-list";
 import { StockBadge } from "@/components/stock-badge";
 import type { AdminCategoryItem } from "@/components/categories-content";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +51,8 @@ interface ProductsContentProps {
   totalCount: number;
   page: number;
   pageSize: number;
+  pageSizes: number[];
+  isOwner: boolean;
 }
 
 interface ProductsGridProps extends ProductsContentProps {
@@ -77,6 +80,8 @@ function ProductsGrid({
   totalCount,
   page,
   pageSize,
+  pageSizes,
+  isOwner,
   isPending,
   startTransition,
 }: ProductsGridProps) {
@@ -144,6 +149,35 @@ function ProductsGrid({
       router.push(query ? `${pathname}?${query}` : pathname);
     });
   }
+
+  function changePageSize(size: number) {
+    document.cookie = `products_per_page=${size}; path=/; max-age=31536000; samesite=lax`;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("per", String(size));
+    params.delete("page");
+    startTransition(() => {
+      router.replace(`${pathname}?${params}`);
+    });
+  }
+
+  const quick = searchParams.get("layout") === "quick";
+  const listParams = new URLSearchParams(searchParams.toString());
+  listParams.delete("page");
+  const fromList = listParams.size ? `?${listParams}` : "";
+
+  function setQuick(on: boolean) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (on) params.set("layout", "quick");
+    else params.delete("layout");
+    startTransition(() => {
+      router.replace(`${pathname}?${params}`);
+    });
+  }
+
+  // The sidebar's Products link comes back to wherever the list was left.
+  useEffect(() => {
+    sessionStorage.setItem("list:/products", searchParams.toString());
+  }, [searchParams]);
 
   const categoriesForBrand =
     brand === "all" ? [] : categories.filter((category) => category.brand === brand);
@@ -259,7 +293,7 @@ function ProductsGrid({
                   }}
                   onCreated={(slug) => {
                     setNewProductOpen(false);
-                    router.push(`/products/${slug}`);
+                    router.push(`/products/${slug}${fromList}`);
                   }}
                 />
               </div>
@@ -286,6 +320,9 @@ function ProductsGrid({
             {label}
           </Button>
         ))}
+        <Button size="sm" variant={quick ? "default" : "outline"} aria-pressed={quick} className="ml-auto" onClick={() => setQuick(!quick)}>
+          Quick edit
+        </Button>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -339,7 +376,7 @@ function ProductsGrid({
             Updating...
           </span>
         )}
-        {products.length > 0 && (
+        {products.length > 0 && !quick && (
           <label className="ml-auto flex items-center gap-2 text-xs text-black/50">
             <Checkbox checked={allOnPageSelected} onCheckedChange={toggleSelectAllOnPage} />
             Select all on this page
@@ -380,6 +417,8 @@ function ProductsGrid({
         <p className="mt-10 text-center text-sm text-black/40">
           No products match these filters.
         </p>
+      ) : quick ? (
+        <QuickEditList products={products} isOwner={isOwner} query={fromList} />
       ) : (
         <div
           className={`mt-6 grid grid-cols-1 gap-5 transition-opacity sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${
@@ -396,7 +435,8 @@ function ProductsGrid({
             return (
               <div
                 key={product.id}
-                className="group relative flex flex-col overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_1px_8px_rgba(0,0,0,0.03)] ring-1 ring-foreground/8 transition-all hover:-translate-y-0.5 hover:shadow-[0_4px_8px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.06)]"
+                id={`p-${product.slug}`}
+                className="group relative scroll-mt-4 flex flex-col overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_1px_8px_rgba(0,0,0,0.03)] ring-1 ring-foreground/8 transition-all hover:-translate-y-0.5 hover:shadow-[0_4px_8px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.06)]"
               >
                 <label
                   className="absolute top-2 left-2 z-10 flex h-6 w-6 items-center justify-center rounded-md bg-white/90 shadow-sm"
@@ -408,7 +448,7 @@ function ProductsGrid({
                     aria-label={`Select ${product.name}`}
                   />
                 </label>
-                <Link href={`/products/${product.slug}`} className="flex flex-1 flex-col">
+                <Link href={`/products/${product.slug}${fromList}`} className="flex flex-1 flex-col">
                   <div className="relative aspect-[4/5] w-full overflow-hidden bg-gradient-to-b from-stone-100 to-stone-50">
                     {product.images[0] ? (
                       <Image
@@ -454,6 +494,25 @@ function ProductsGrid({
             );
           })}
         </div>
+      )}
+
+      {totalCount > pageSizes[0] && (
+        <label className="mt-8 flex items-center justify-center gap-2 text-sm text-black/50">
+          Show
+          <select
+            value={pageSize}
+            onChange={(event) => changePageSize(Number(event.target.value))}
+            disabled={isPending}
+            className="rounded-md border border-black/15 bg-white px-2 py-1.5 text-black"
+          >
+            {pageSizes.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+          per page
+        </label>
       )}
 
       {totalPages > 1 && (

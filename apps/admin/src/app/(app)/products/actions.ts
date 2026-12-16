@@ -8,13 +8,12 @@ import {
   isBrandKey,
   resolveCategoryForRow,
 } from "@/lib/bulk-import-matcher";
-import { requireAction } from "@/lib/permissions";
+import { requireAction, requireOwner, getSessionAdmin } from "@/lib/permissions";
 import { MAX_PRODUCT_IMAGES, photoLimitError, readImageColors } from "@/lib/products";
 import {
   addVariantCore,
   createProductCore,
   toggleProductActiveCore,
-  type AddVariantInput,
   type CreateProductInput,
 } from "@/lib/products-core";
 import { deleteR2Object, uploadR2Object } from "@/lib/r2";
@@ -466,7 +465,9 @@ export async function updateVariant(
     data.colorHex = patch.colorHex.trim() || "#151515";
   }
 
-  if (patch.priceGhs !== undefined) {
+  if (patch.priceGhs !== undefined && Math.round(patch.priceGhs) !== variant.priceGhs) {
+    const owner = await requireOwner();
+    if (owner.error) return { error: "Only the owner can change prices." };
     if (!patch.priceGhs || patch.priceGhs <= 0) return { error: "Enter a valid price." };
     data.priceGhs = Math.round(patch.priceGhs);
   }
@@ -508,14 +509,103 @@ export async function removeVariant(variantId: string): Promise<{ error?: string
   return {};
 }
 
-export async function addVariant(input: AddVariantInput): Promise<{ error?: string }> {
-  const guard = await requireAction("PRODUCTS_MANAGE_VARIANTS");
+export { addVariantCore as addVariantInternal };
+
+// Only the owner changes prices.
+export async function setProductPrice(productId: string, priceGhs: number): Promise<{ error?: string }> {
+  const guard = await requireOwner();
   if (guard.error) return guard;
-  return addVariantCore(input);
+  if (!(priceGhs > 0)) return { error: "Enter a valid price." };
+
+  await prisma.productVariant.updateMany({ where: { productId }, data: { priceGhs: Math.round(priceGhs) } });
+  revalidatePath("/products");
+  return {};
 }
 
-// Trusted-internal only — see products-core.ts.
-export { addVariantCore as addVariantInternal };
+// Adds a colour or more sizes in one go, with its photos.
+export async function addColorAndSizes(input: {
+  productId: string;
+  colorName: string;
+  colorHex: string;
+  sizes: string[];
+  quantity: number;
+  priceGhs: number;
+  photos: string[];
+}): Promise<{ error?: string }> {
+  const guard = await requireAction("PRODUCTS_MANAGE_VARIANTS");
+  if (guard.error) return guard;
+  if (input.photos.length) {
+    const photoGuard = await requireAction("PRODUCTS_EDIT");
+    if (photoGuard.error) return photoGuard;
+  }
+
+  const product = await prisma.product.findUniqueOrThrow({
+    where: { id: input.productId },
+    include: { variants: true },
+  });
+  const colorName = input.colorName.trim() || "Default";
+  const sizes = [...new Set(input.sizes.map((size) => size.trim()).filter(Boolean))];
+  const fresh = sizes.filter(
+    (size) => !product.variants.some((v) => v.size === size && v.colorName === colorName),
+  );
+  if (!sizes.length) return { error: "Tap at least one size." };
+  if (!fresh.length && !input.photos.length) return { error: "Those sizes are already there." };
+
+  // Staff add at the price the owner already set.
+  const admin = await getSessionAdmin();
+  const usual = product.variants[0]?.priceGhs;
+  const price = admin?.role === "OWNER" || !usual ? Math.round(input.priceGhs) : usual;
+  if (fresh.length && !(price > 0)) return { error: "Enter a valid price." };
+
+  const tags = readImageColors(product.imageColors);
+  const images = [...product.images];
+  if (input.photos.length) {
+    // Photos added before there was a second colour belong to the first one.
+    const colors = [...new Set(product.variants.map((v) => v.colorName))];
+    if (colors.length === 1 && colors[0] !== colorName) for (const url of images) tags[url] ??= colors[0];
+    const splitting = colors.some((name) => name !== colorName);
+    for (const url of input.photos) {
+      const tag = splitting ? colorName : null;
+      const limit = photoLimitError(images, tags, tag);
+      if (limit) return { error: limit };
+      images.push(url);
+      if (tag) tags[url] = tag;
+    }
+  }
+
+  await prisma.$transaction([
+    prisma.productVariant.createMany({
+      data: fresh.map((size) => ({
+        productId: product.id,
+        size,
+        colorName,
+        colorHex: input.colorHex || "#151515",
+        sku: `${product.slug}-${size}-${colorName}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        quantity: Math.max(0, Math.round(input.quantity)),
+        priceGhs: price,
+      })),
+    }),
+    prisma.product.update({ where: { id: product.id }, data: { images, imageColors: tags } }),
+  ]);
+  revalidatePath("/products");
+  revalidatePath(`/products/${product.slug}`);
+  return {};
+}
+
+// The first photo is the one shown in the shop's product lists.
+export async function setCoverImage(productId: string, url: string): Promise<{ error?: string }> {
+  const guard = await requireAction("PRODUCTS_EDIT");
+  if (guard.error) return guard;
+
+  const product = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+  if (!product.images.includes(url)) return { error: "That photo is no longer there." };
+  await prisma.product.update({
+    where: { id: productId },
+    data: { images: [url, ...product.images.filter((image) => image !== url)] },
+  });
+  revalidatePath(`/products/${product.slug}`);
+  return {};
+}
 
 export async function addProductImage(
   productId: string,

@@ -43,7 +43,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       {/* SidebarInset already renders the <main> element itself — nesting
           another one inside it is invalid markup, so header/content go
           directly in here instead of inside a second <main>. */}
-      <SidebarInset className="overflow-y-auto">
+      <SidebarInset className="min-w-0">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/10 px-4 sm:px-6 lg:px-10 print:hidden">
           <SidebarTrigger />
           <p className="text-sm font-semibold uppercase tracking-[0.1em] lg:hidden">

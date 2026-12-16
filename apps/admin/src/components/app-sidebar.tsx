@@ -111,8 +111,15 @@ export function AppSidebar({
                     >
                       <Link
                         href={item.href}
-                        onClick={() => {
+                        onClick={(event) => {
                           if (isMobile) setOpenMobile(false);
+                          // From inside a product or order, return to the list as it was
+                          // left. Pressed on the list itself, it shows everything.
+                          if ((item.href !== "/products" && item.href !== "/orders") || pathname === item.href) return;
+                          const left = sessionStorage.getItem(`list:${item.href}`);
+                          if (!left) return;
+                          event.preventDefault();
+                          router.push(`${item.href}?${left}`);
                         }}
                       >
                         <Icon />

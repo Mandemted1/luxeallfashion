@@ -68,3 +68,12 @@ export function nearestColorName(hex: string): string {
   }
   return best;
 }
+
+// Numbers count up; letters and ages follow the order of the lists above.
+export function compareVariantSizes(a: string, b: string): number {
+  const numeric = /^\d+(\.\d+)?$/;
+  if (numeric.test(a) && numeric.test(b)) return Number(a) - Number(b);
+  const all: string[] = Object.values(SIZE_GROUPS).flat();
+  const rank = (size: string) => (all.indexOf(size) + 1 || all.length + 1);
+  return rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true });
+}
