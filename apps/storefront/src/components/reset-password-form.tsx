@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { CONNECTION_ERROR } from "@/lib/connection-error";
 import { PasswordInput } from "@/components/password-input";
 import { resetPassword } from "@/lib/auth-client";
 
@@ -20,8 +21,15 @@ export function ResetPasswordForm({ token }: { token: string }) {
     setSubmitting(true);
     setError("");
 
-    const { error: resetError } = await resetPassword({ newPassword: password, token });
-    setSubmitting(false);
+    let resetError;
+    try {
+      ({ error: resetError } = await resetPassword({ newPassword: password, token }));
+    } catch {
+      setError(CONNECTION_ERROR);
+      return;
+    } finally {
+      setSubmitting(false);
+    }
     if (resetError) {
       setError(
         "This link is invalid or has expired. Request a new one from the sign-in page.",

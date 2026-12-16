@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { CONNECTION_ERROR } from "@/lib/connection-error";
 import { submitContactMessage } from "@/app/contact/actions";
 
 const labelClass =
@@ -19,7 +20,9 @@ export function ContactForm() {
     event.preventDefault();
     setStatus("submitting");
     setError("");
-    const result = await submitContactMessage({ name: fullName, email, message });
+    const result = await submitContactMessage({ name: fullName, email, message }).catch(() => ({
+      error: CONNECTION_ERROR,
+    }));
     if (result.error) {
       setStatus("error");
       setError(result.error);

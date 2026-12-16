@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CONNECTION_ERROR } from "@/lib/connection-error";
 import { useBagOpen } from "@/lib/cart-context";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -99,7 +100,9 @@ export function NewsletterPopup({
     event.preventDefault();
     setStatus("submitting");
     setError("");
-    const result = await subscribeToNewsletter(email, "popup");
+    const result = await subscribeToNewsletter(email, "popup").catch(() => ({
+      error: CONNECTION_ERROR,
+    }));
     if (result.error) {
       setStatus("error");
       setError(result.error);

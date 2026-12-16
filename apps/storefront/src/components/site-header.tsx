@@ -36,10 +36,16 @@ let navCategoriesPromise: Promise<MobileNavCategoriesByBrand> | null = null;
 
 function loadNavCategories(): Promise<MobileNavCategoriesByBrand> {
   if (cachedNavCategories) return Promise.resolve(cachedNavCategories);
-  navCategoriesPromise ??= getMobileNavCategories().then((data) => {
-    cachedNavCategories = data;
-    return data;
-  });
+  navCategoriesPromise ??= getMobileNavCategories()
+    .then((data) => {
+      cachedNavCategories = data;
+      return data;
+    })
+    .catch((error) => {
+      // Forget the failure, so opening the menu again retries.
+      navCategoriesPromise = null;
+      throw error;
+    });
   return navCategoriesPromise;
 }
 
@@ -173,7 +179,7 @@ export function SiteHeader({
     let cancelled = false;
     loadNavCategories().then((data) => {
       if (!cancelled) setNavCategories(data);
-    });
+    }).catch(() => {});
     return () => {
       cancelled = true;
     };

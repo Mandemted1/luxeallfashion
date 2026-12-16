@@ -3,7 +3,7 @@ import { footerColumns } from "@/lib/footer";
 import { getEnabledSocialLinks } from "@/lib/homepage-content";
 
 export async function SiteFooter() {
-  const socialLinks = await getEnabledSocialLinks();
+  const socialLinks = await getEnabledSocialLinks().catch(() => []);
 
   return (
     <footer className="border-t border-black/10 px-4 pt-14 pb-8 sm:px-6 lg:px-10">

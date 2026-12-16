@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CONNECTION_ERROR } from "@/lib/connection-error";
 import { ProductImage } from "@/components/product-image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -101,7 +102,12 @@ export function CheckoutContent({
     setApplyingDiscount(true);
     setDiscountError("");
 
-    const result = await previewDiscountCode(discountInput, items);
+    let result: Awaited<ReturnType<typeof previewDiscountCode>>;
+    try {
+      result = await previewDiscountCode(discountInput, items);
+    } catch {
+      result = { error: CONNECTION_ERROR };
+    }
 
     if (result.error || result.discountGhs === undefined) {
       setDiscountError(result.error ?? "Invalid discount code.");
@@ -141,16 +147,22 @@ export function CheckoutContent({
     setSubmitting(true);
     setSubmitError("");
 
-    const result = await createOrderAndInitiatePayment({
-      fullName,
-      email,
-      phone,
-      deliveryRegionId,
-      address,
-      items,
-      discountCode: appliedDiscount?.code,
-      paymentMethod,
-    });
+    let result: Awaited<ReturnType<typeof createOrderAndInitiatePayment>>;
+    try {
+      result = await createOrderAndInitiatePayment({
+        fullName,
+        email,
+        phone,
+        deliveryRegionId,
+        address,
+        items,
+        discountCode: appliedDiscount?.code,
+        paymentMethod,
+      });
+    } catch {
+      // The payment window never opened, so nothing can have been charged.
+      result = { error: `${CONNECTION_ERROR} You have not been charged.` };
+    }
 
     if (result.error || !result.accessCode || !result.confirmationToken) {
       setSubmitError(result.error ?? "Could not start payment. Please try again.");

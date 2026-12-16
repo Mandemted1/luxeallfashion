@@ -44,6 +44,8 @@ export function MiniBag() {
         const available = result[item.id] ?? 0;
         if (available > 0 && item.quantity > available) setQuantity(item.id, available);
       }
+    }).catch(() => {
+      // Offline: keep the bag as it is. Checkout checks stock again.
     });
     return () => {
       cancelled = true;

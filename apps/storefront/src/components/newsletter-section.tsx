@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { CONNECTION_ERROR } from "@/lib/connection-error";
 import { subscribeToNewsletter } from "@/app/newsletter-actions";
 
 export function NewsletterSection({ heading }: { heading: string }) {
@@ -13,7 +14,9 @@ export function NewsletterSection({ heading }: { heading: string }) {
     event.preventDefault();
     setStatus("submitting");
     setError("");
-    const result = await subscribeToNewsletter(email, "footer");
+    const result = await subscribeToNewsletter(email, "footer").catch(() => ({
+      error: CONNECTION_ERROR,
+    }));
     if (result.error) {
       setStatus("error");
       setError(result.error);

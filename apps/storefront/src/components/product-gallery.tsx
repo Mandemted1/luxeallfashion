@@ -1,5 +1,6 @@
 "use client";
 
+import { PRODUCT_PHOTO_SIZES } from "@/lib/image-url";
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "@/components/icons";
 import { ProductImage } from "@/components/product-image";
@@ -79,7 +80,7 @@ export function ProductGallery({ images, alt }: ProductGalleryProps) {
               src={image}
               alt={alt}
               priority={index === 0}
-              sizes="(min-width: 1024px) 50vw, 90vw"
+              sizes={PRODUCT_PHOTO_SIZES}
               className="object-contain p-4 sm:p-10"
             />
           </button>

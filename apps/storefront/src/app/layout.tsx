@@ -53,7 +53,18 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     );
   }
 
-  const { newsletterHeading, popupEnabled, popupHeading, popupBody } = await getHeroContent();
+  // Every page renders through here, so a database hiccup must not take down the
+  // whole site. The page itself then shows the branded error screen if it needs to.
+  const { newsletterHeading, popupEnabled, popupHeading, popupBody } =
+    await getHeroContent().catch((error) => {
+      console.error("Could not load homepage settings", error);
+      return {
+        newsletterHeading: "Join our newsletter",
+        popupEnabled: false,
+        popupHeading: "",
+        popupBody: "",
+      };
+    });
 
   return (
     <html

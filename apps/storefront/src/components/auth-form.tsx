@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { CONNECTION_ERROR } from "@/lib/connection-error";
 import { registerCustomer } from "@/app/account/actions";
 import { UserIcon } from "@/components/icons";
 import { PasswordInput } from "@/components/password-input";
@@ -39,7 +40,15 @@ export function AuthForm({ initialMode = "sign-in" }: { initialMode?: Mode }) {
     event.preventDefault();
     setSubmitting(true);
     setError("");
+    try {
+      await submit();
+    } catch {
+      setError(CONNECTION_ERROR);
+      setSubmitting(false);
+    }
+  }
 
+  async function submit() {
     if (mode === "forgot-password") {
       const { error: resetError } = await requestPasswordReset({
         email,

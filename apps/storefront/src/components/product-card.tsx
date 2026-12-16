@@ -7,6 +7,7 @@ import { QuickAddSheet } from "@/components/quick-add-sheet";
 import { useCart } from "@/lib/cart-context";
 import type { StorefrontProduct } from "@/lib/catalog";
 import { formatGhs } from "@/lib/currency";
+import { preloadProductPhoto } from "@/lib/image-url";
 import { stockFor } from "@/lib/variant-stock";
 
 const CONFIRM_DURATION_MS = 900;
@@ -14,6 +15,8 @@ const CONFIRM_DURATION_MS = 900;
 export function ProductCard({ product }: { product: StorefrontProduct }) {
   const href = `/products/${product.slug}`;
   const { addItem } = useCart();
+  // On intent only (pointer over or tap), so scrolling costs no extra data.
+  const preload = () => preloadProductPhoto(product.images[0]);
   const [justAdded, setJustAdded] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -60,6 +63,8 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
       <Link
         href={href}
         aria-label={product.name}
+        onMouseEnter={preload}
+        onClick={preload}
         className="group relative block aspect-[4/5] overflow-hidden bg-stone-200"
       >
         <ProductImage
@@ -72,7 +77,7 @@ export function ProductCard({ product }: { product: StorefrontProduct }) {
 
       <div className="pt-4">
         <div className="flex items-start justify-between gap-3">
-          <Link href={href} className="block min-w-0 flex-1 break-words hover:opacity-70">
+          <Link href={href} onMouseEnter={preload} onClick={preload} className="block min-w-0 flex-1 break-words hover:opacity-70">
             {product.brandName && (
               <span className="block text-sm font-semibold text-black">{product.brandName}</span>
             )}
